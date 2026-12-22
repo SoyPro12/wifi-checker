@@ -68,8 +68,9 @@ Diagram: `docs/diagrammen/installatie.html` (bron: `installatie.json`).
 - [x] Op een schone Windows lukt installeren, starten via de snelkoppeling, bijwerken en verwijderen (de taak Installatiebestand, 22 december 2026).
 - [x] Op Jonas' laptop start de geïnstalleerde app vanuit het startmenu, zonder zwart venster. Opnieuw installeren over de draaiende app lukt daar ook. Verwijderen is alleen op GitHub geprobeerd.
 
+Een openbare download bij een release komt er niet: dat besliste Jonas op 22 december 2026.
+
 ## Later
 
-- Het installatiebestand als download bij een release zetten, als Jonas dat wil.
 - Ondertekenen, als Jonas ervoor wil betalen of het project een licentie krijgt waarmee het gratis kan.
 - De app laten melden dat er een nieuwere versie is.
