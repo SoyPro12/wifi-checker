@@ -1,0 +1,52 @@
+# Draait bij elke push de tests en bouwt het installatiebestand. Spec: docs/specs/installatie.md
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Opmaak en types
+        run: npm run controle
+      - name: Tests
+        run: npm test
+      - name: Schermtests in Edge
+        run: npm run test:scherm
+
+  installatie:
+    name: Installatiebestand
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Bouwen
+        run: node scripts/bouw-installatie.mjs --installatie
+      - name: Installeren, starten, bijwerken en verwijderen
+        run: node scripts/test-installatie.mjs (Get-Item dist/Wifi-checker-Setup-*.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Wifi-checker-Setup
+          path: dist/Wifi-checker-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
