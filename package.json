@@ -1,6 +1,6 @@
 {
   "name": "wifi-checker",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Zoekt uit waarom je wifi of internet niet werkt, ook zonder internet, en helpt een werkende verbinding sneller te maken.",
   "type": "module",
