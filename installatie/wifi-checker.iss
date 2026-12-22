@@ -36,7 +36,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=no
-; De app sluiten doet StopApp hieronder, niet de vraag van Windows zelf.
+; De app sluiten doet StopApp hieronder (src\stop.ps1), niet de vraag van Windows zelf.
 CloseApplications=no
 
 [Languages]
@@ -62,23 +62,27 @@ Filename: "{sys}\conhost.exe"; Parameters: "--headless {#Start}"; WorkingDir: "{
 
 [Code]
 // Stopt de app als ze nog draait, anders kan Windows haar bestanden niet vervangen of verwijderen.
-// Alleen de Node uit deze map: een andere Node op de pc blijft draaien.
-procedure StopApp;
+// Het script staat in de map van de app en zoekt zijn eigen Node, dus het pad hoeft niet in de opdracht.
+// Geeft terug hoeveel er nog draaien. Bij een eerste installatie is er geen script en dus niets te stoppen.
+function StopApp: Integer;
 var
-  Pad, Opdracht: String;
-  Code: Integer;
+  Script: String;
 begin
-  Pad := ExpandConstant('{app}\runtime\node.exe');
-  StringChangeEx(Pad, '''', '''''', True);
-  Opdracht := '-NoProfile -NonInteractive -Command "Get-Process node -ErrorAction SilentlyContinue | '
-    + 'Where-Object { $_.Path -eq ''' + Pad + ''' } | ForEach-Object { $_.Kill(); [void]$_.WaitForExit(5000) }"';
-  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Opdracht, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := 0;
+  Script := ExpandConstant('{app}\src\stop.ps1');
+  if FileExists(Script) then
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Result) then
+      Result := 0;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopApp;
-  Result := '';
+  if StopApp > 0 then
+    Result := 'Wifi checker draait nog en kon niet gestopt worden. Sluit het venster van Wifi checker en probeer het opnieuw.'
+  else
+    Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

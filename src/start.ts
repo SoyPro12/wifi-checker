@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as wacht } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { meet, meetSnelheden } from "./meting/verzamel.ts";
-import { type Bron, draaitAl, maakServer } from "./server.ts";
+import { type Bron, maakServer, sluitAan } from "./server.ts";
 import { type MetingNaam, metingen, snel, traag } from "./voorbeelden.ts";
 
 const { values: opties } = parseArgs({
@@ -59,11 +59,15 @@ const sluitOver = (ms: number) => {
   clearTimeout(sluiten);
   if (!opties["geen-venster"]) sluiten = setTimeout(() => process.exit(0), ms);
 };
-const server = maakServer(opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden }, (vensters) => {
-  // Even wachten, want bij het vernieuwen van de pagina valt de verbinding ook kort weg.
-  if (vensters) clearTimeout(sluiten);
-  else sluitOver(5000);
-});
+const server = maakServer(
+  opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden },
+  (vensters, onderweg) => {
+    // Even wachten, want bij het vernieuwen van de pagina valt de verbinding ook kort weg.
+    // Een venster dat onderweg is, krijgt even lang de tijd als het eerste.
+    if (vensters) clearTimeout(sluiten);
+    else sluitOver(onderweg ? 60_000 : 5000);
+  },
+);
 
 function openVenster(adres: string) {
   const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
@@ -77,7 +81,7 @@ server.once("error", async (fout: NodeJS.ErrnoException) => {
   // EACCES: Windows heeft de poort gereserveerd, bijvoorbeeld voor Hyper-V.
   if (fout.code !== "EADDRINUSE" && fout.code !== "EACCES") throw fout;
   // Twee keer op het icoon geklikt: de app draait al, dus alleen een venster erbij.
-  if (!opties["geen-venster"] && (await draaitAl(poort, opties.voorbeeld))) {
+  if (!opties["geen-venster"] && (await sluitAan(poort, opties.voorbeeld))) {
     openVenster(`http://127.0.0.1:${poort}/`);
     process.exit(0);
   }

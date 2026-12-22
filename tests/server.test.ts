@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import type { Opdracht } from "../src/herstel.ts";
-import { type Bron, draaitAl, maakServer, VERSIE } from "../src/server.ts";
+import { type Bron, sluitAan, maakServer, VERSIE } from "../src/server.ts";
 import type { Meting } from "../src/types.ts";
 import { metingen, traag } from "../src/voorbeelden.ts";
 
@@ -146,25 +146,43 @@ test("ongeldige invoer wordt geweigerd", async (t) => {
 test("de app zegt wie ze is, zodat een tweede start haar herkent", async (t) => {
   const { vraag, port } = await opzet(t);
   const r = await vraag("/api/app");
-  assert.deepEqual(JSON.parse(r.tekst), { app: "wifi-checker", versie: VERSIE, voorbeeld: null });
+  const kenmerk = JSON.parse(r.tekst);
+  assert.deepEqual(Object.keys(kenmerk), ["app", "versie", "voorbeeld", "gebruiker"]);
+  assert.deepEqual([kenmerk.app, kenmerk.versie, kenmerk.voorbeeld], ["wifi-checker", VERSIE, null]);
   assert.match(VERSIE, /^\d+\.\d+\.\d+$/);
-  assert.equal(await draaitAl(port), true);
-  assert.equal(await draaitAl(port, "router-weg"), false, "de demo is een andere app");
+  assert.match(kenmerk.gebruiker, /^[0-9a-f]{16}$/, "een afdruk, niet de naam van de gebruiker");
+  assert.equal(await sluitAan(port), true);
+  assert.equal(await sluitAan(port, "router-weg"), false, "de demo is een andere app");
   assert.equal((await vraag("/api/app", { "sec-fetch-site": "cross-site" })).code, 403);
+});
+
+test("een tweede start meldt haar venster aan, zodat de app niet intussen stopt", async (t) => {
+  const meldingen: [number, boolean?][] = [];
+  const server = maakServer(
+    { meet: async () => metingen["alles-goed"](), meetSnelheden: async () => traag() },
+    (...m) => meldingen.push(m),
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => (server.close(), server.closeAllConnections()));
+  const { port } = server.address() as AddressInfo;
+  await fetch(`http://127.0.0.1:${port}/api/app`);
+  assert.deepEqual(meldingen, [], "alleen vragen wie de app is, verandert niets");
+  assert.equal(await sluitAan(port), true);
+  assert.deepEqual(meldingen, [[0, true]]);
 });
 
 test("een demo herkent alleen dezelfde demo", async (t) => {
   const { port } = await opzet(t, undefined, { voorbeeld: "router-weg" });
-  assert.equal(await draaitAl(port, "router-weg"), true);
-  assert.equal(await draaitAl(port), false);
-  assert.equal(await draaitAl(port, "traag"), false);
+  assert.equal(await sluitAan(port, "router-weg"), true);
+  assert.equal(await sluitAan(port), false);
+  assert.equal(await sluitAan(port, "traag"), false);
 });
 
 test("een ander programma op de poort is niet de app", async (t) => {
   const ander = http.createServer((_, antwoord) => antwoord.end("<title>Wifi checker</title>"));
   await new Promise<void>((r) => ander.listen(0, "127.0.0.1", r));
   const { port } = ander.address() as AddressInfo;
-  assert.equal(await draaitAl(port), false);
+  assert.equal(await sluitAan(port), false);
   await new Promise((r) => ander.close(r));
-  assert.equal(await draaitAl(port), false);
+  assert.equal(await sluitAan(port), false);
 });

@@ -1,7 +1,9 @@
 // De pagina en de API, alleen voor deze laptop.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { advies } from "./advies.ts";
 import { diagnose } from "./diagnose.ts";
@@ -19,7 +21,18 @@ export interface Bron {
 
 const WEB = join(import.meta.dirname, "..", "web");
 export const VERSIE: string = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version;
-const kenmerk = (voorbeeld?: string) => ({ app: "wifi-checker", versie: VERSIE, voorbeeld: voorbeeld ?? null });
+// Een andere Windows-gebruiker op dezelfde pc krijgt een eigen app: herstelstappen horen in de eigen sessie te draaien.
+// De naam zelf gaat niet mee, alleen een afdruk ervan.
+const GEBRUIKER = createHash("sha256")
+  .update(`${process.env.USERDOMAIN ?? ""}\\${userInfo().username}`)
+  .digest("hex")
+  .slice(0, 16);
+const kenmerk = (voorbeeld?: string) => ({
+  app: "wifi-checker",
+  versie: VERSIE,
+  voorbeeld: voorbeeld ?? null,
+  gebruiker: GEBRUIKER,
+});
 const BESTANDEN: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
@@ -49,7 +62,10 @@ function alsScherm(meting: Meting) {
   };
 }
 
-export function maakServer(bron: Bron, opAantalVensters: (aantal: number) => void = () => {}) {
+/** `onderweg`: een tweede start heeft gemeld dat er een venster bijkomt. */
+type OpVensters = (aantal: number, onderweg?: boolean) => void;
+
+export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) {
   let laatste: Meting | null = null;
   let bezig = false;
   let vensters = 0;
@@ -76,7 +92,9 @@ export function maakServer(bron: Bron, opAantalVensters: (aantal: number) => voi
         antwoord.on("close", () => opAantalVensters(--vensters));
         return;
       }
-      if (pad === "/api/app") {
+      if (pad === "/api/app" || pad === "/api/app?venster") {
+        // Een venster dat eraan komt, mag de app niet zien stoppen terwijl Edge nog opstart.
+        if (pad.endsWith("?venster")) opAantalVensters(vensters, true);
         antwoord.setHeader("Content-Type", "application/json");
         return void antwoord.end(JSON.stringify(kenmerk(bron.voorbeeld)));
       }
@@ -139,10 +157,13 @@ export function maakServer(bron: Bron, opAantalVensters: (aantal: number) => voi
   return server;
 }
 
-/** Draait op deze poort al dezelfde app, in dezelfde versie? Dan volstaat een extra venster. */
-export async function draaitAl(poort: number, voorbeeld?: string): Promise<boolean> {
+/**
+ * Draait op deze poort al dezelfde app, in dezelfde versie en voor dezelfde gebruiker? Dan volstaat een extra venster.
+ * De vraag zelf meldt dat venster aan, zodat de app blijft draaien tot het er is.
+ */
+export async function sluitAan(poort: number, voorbeeld?: string): Promise<boolean> {
   try {
-    const antwoord = await fetch(`http://127.0.0.1:${poort}/api/app`, { signal: AbortSignal.timeout(1500) });
+    const antwoord = await fetch(`http://127.0.0.1:${poort}/api/app?venster`, { signal: AbortSignal.timeout(1500) });
     const gevonden: unknown = await antwoord.json();
     return JSON.stringify(gevonden) === JSON.stringify(kenmerk(voorbeeld));
   } catch {

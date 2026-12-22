@@ -30,19 +30,21 @@ export function controleer(inhoud, sha256, naam) {
   if (gevonden !== sha256) throw new Error(`${naam} heeft een andere controlesom dan verwacht (${gevonden}).`);
 }
 
+const klopt = (pad, sha256) => createHash("sha256").update(readFileSync(pad)).digest("hex") === sha256;
+
 async function haalNode({ node, sha256, zip }) {
   const pad = join(root, "dist", "cache", zip);
-  if (!existsSync(pad)) {
-    const adres = `https://nodejs.org/dist/v${node}/${zip}`;
-    console.log(`Node ${node} ophalen van ${adres}`);
-    const antwoord = await fetch(adres);
-    if (!antwoord.ok) throw new Error(`Ophalen mislukt: ${antwoord.status}`);
-    const inhoud = Buffer.from(await antwoord.arrayBuffer());
-    controleer(inhoud, sha256, zip);
-    mkdirSync(dirname(pad), { recursive: true });
-    writeFileSync(pad, inhoud);
-  }
-  controleer(readFileSync(pad), sha256, zip);
+  // Een half opgehaald bestand van een vorige keer telt niet: dan opnieuw.
+  if (existsSync(pad) && klopt(pad, sha256)) return pad;
+  const adres = `https://nodejs.org/dist/v${node}/${zip}`;
+  console.log(`Node ${node} ophalen van ${adres}`);
+  const antwoord = await fetch(adres);
+  if (!antwoord.ok) throw new Error(`Ophalen mislukt: ${antwoord.status}`);
+  const inhoud = Buffer.from(await antwoord.arrayBuffer());
+  controleer(inhoud, sha256, zip);
+  mkdirSync(dirname(pad), { recursive: true });
+  writeFileSync(`${pad}.deel`, inhoud);
+  renameSync(`${pad}.deel`, pad);
   return pad;
 }
 

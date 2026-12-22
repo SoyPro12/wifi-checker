@@ -29,10 +29,12 @@ scripts/test-installatie.mjs     installeert, start, werkt bij en verwijdert (vo
 
 - Zet de app in de map van de gebruiker en maakt een snelkoppeling in het startmenu en, als het vakje aan blijft, op het bureaublad.
 - De snelkoppeling start `conhost.exe --headless` met de meegeleverde Node en `src\start.ts`. Zo komt er geen zwart venster.
-- Draait de app nog bij het bijwerken of verwijderen, dan stopt het installatiebestand eerst die ene Node. Een andere Node op de pc blijft draaien.
+- Draait de app nog bij het bijwerken of verwijderen, dan stopt het installatiebestand eerst die ene Node, met `src\stop.ps1` uit de map van de app. Een andere Node op de pc blijft draaien. Lukt het stoppen niet, dan gaat het bijwerken niet door en vraagt het installatiebestand om het venster te sluiten.
 - Verwijderen via Windows haalt de map, de snelkoppelingen en de vermelding weg. De app bewaart zelf niets op schijf.
 
-Twee keer op het icoon klikken start geen tweede app. `src/start.ts` vraagt op de vaste poort `/api/app` op. Draait daar dezelfde versie, dan komt er alleen een venster bij.
+Twee keer op het icoon klikken start geen tweede app. `src/start.ts` vraagt op de vaste poort `/api/app?venster` op. Draait daar dezelfde versie voor dezelfde Windows-gebruiker, dan komt er alleen een venster bij, en de draaiende app wacht tot dat venster er is. Een andere gebruiker op dezelfde pc krijgt een eigen app, zodat herstelstappen in de eigen sessie draaien.
+
+Grens: de app herkent zichzelf aan versie en gebruiker, niet aan een geheim. Een ander programma op de pc dat poort 4785 bezet en zich als Wifi checker voordoet, kan zo een venster krijgen. Dat vraagt al toegang tot de pc.
 
 ## Een nieuwe versie
 
