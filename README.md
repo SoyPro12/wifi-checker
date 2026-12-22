@@ -1,20 +1,28 @@
 # Wifi checker
 
+[![Tests](https://github.com/SoyPro12/wifi-checker/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/SoyPro12/wifi-checker/actions/workflows/tests.yml)
+
 Werkt je wifi niet? Wifi checker kijkt op je Windows-laptop waar het stukgaat, legt het uit en helpt het op te lossen. Dat werkt ook zonder internet. Werkt alles, dan meet de app je snelheid en zegt wat je kunt verbeteren.
 
-## Starten
+## Installeren
 
-Je hebt Windows 11 en [Node.js](https://nodejs.org) 24 of nieuwer nodig.
+Je hebt Windows 11 nodig, verder niets.
+
+1. Open de laatste geslaagde run van [Tests](https://github.com/SoyPro12/wifi-checker/actions/workflows/tests.yml?query=branch%3Amain+is%3Asuccess) en download onderaan `Wifi-checker-Setup`. Daarvoor moet je ingelogd zijn op GitHub.
+2. Pak het zipbestand uit en open `Wifi-checker-Setup-<versie>.exe`.
+3. Zegt Windows dat het de pc beschermd heeft, klik dan op **Meer informatie** en **Toch uitvoeren**. Die melding komt er omdat het installatiebestand niet ondertekend is.
+
+Daarna staat Wifi checker in het startmenu en op je bureaublad. De app opent in een eigen venster, stopt als je dat sluit en werkt ook zonder internet. Beheerdersrechten zijn niet nodig. Verwijderen doe je in Windows bij Instellingen, Apps.
+
+## Starten vanuit de code
+
+Met [Node.js](https://nodejs.org) 24 of nieuwer kan het ook zonder te installeren:
 
 ```powershell
 git clone https://github.com/SoyPro12/wifi-checker.git
 cd wifi-checker
 npm start
 ```
-
-De app opent in een eigen venster en stopt als je dat sluit. Doe dit terwijl je internet nog werkt, want daarna start de app ook offline.
-
-Met `npm run snelkoppeling` zet je een snelkoppeling op je bureaublad.
 
 ## Wat de app doet
 
@@ -41,4 +49,6 @@ npm run controle
 
 `npm run demo` toont een verzonnen storing. Een andere kies je met `node src/start.ts --voorbeeld dns-eigen`; een onbekende naam geeft de lijst.
 
-De opbouw en de keuzes staan in [docs/specs/app.md](docs/specs/app.md).
+GitHub draait deze tests bij elke push en bouwt dan ook het installatiebestand. Zelf de map met de app klaarzetten kan met `npm run bouw`; die staat daarna in `dist/app`.
+
+De opbouw en de keuzes staan in [docs/specs/app.md](docs/specs/app.md) en [docs/specs/installatie.md](docs/specs/installatie.md).

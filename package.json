@@ -15,7 +15,7 @@
     "types": "tsc --noEmit",
     "opmaak": "prettier --write .",
     "controle": "prettier --check . && tsc --noEmit",
-    "snelkoppeling": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/snelkoppeling.ps1"
+    "bouw": "node scripts/bouw-installatie.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

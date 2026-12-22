@@ -1,0 +1,208 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Wifi checker: van push tot icoon",
+    "locale": "nl",
+    "output": "docs/diagrammen/installatie.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "lanes": [
+    {
+      "id": "laptop",
+      "label": "Ontwikkelen"
+    },
+    {
+      "id": "github",
+      "label": "GitHub Actions"
+    },
+    {
+      "id": "pc",
+      "label": "Pc van de gebruiker"
+    },
+    {
+      "id": "mis",
+      "label": "Als het misgaat",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "push",
+    "tests",
+    "bouwen",
+    "proef",
+    "bestand",
+    "installeren",
+    "icoon",
+    "app"
+  ],
+  "nodes": [
+    {
+      "id": "push",
+      "lane": "laptop",
+      "type": "external",
+      "icon": "upload",
+      "label": "Push",
+      "sublabel": "Elke branch",
+      "detail": "Draai vooraf scripts/zoek-netwerknamen.mjs: alleen de laptop kent de echte netwerknamen."
+    },
+    {
+      "id": "tests",
+      "lane": "github",
+      "type": "backend",
+      "icon": "success",
+      "label": "Tests",
+      "sublabel": "Types, tests, scherm in Edge",
+      "detail": ".github/workflows/tests.yml, taak Tests: npm run controle, npm test en npm run test:scherm op windows-2025."
+    },
+    {
+      "id": "bouwen",
+      "lane": "github",
+      "type": "backend",
+      "icon": "tool",
+      "label": "Bouwen",
+      "sublabel": "App, Node en Inno Setup",
+      "detail": "scripts/bouw-installatie.mjs: alleen src/ en web/ uit git, plus de officiële Node met nagekeken controlesom. Inno Setup maakt er één bestand van."
+    },
+    {
+      "id": "proef",
+      "lane": "github",
+      "type": "security",
+      "icon": "eye",
+      "label": "Proefinstallatie",
+      "sublabel": "Van installeren tot verwijderen",
+      "detail": "scripts/test-installatie.mjs: installeren, starten via de snelkoppeling, een tweede klik, bijwerken terwijl de app draait en verwijderen."
+    },
+    {
+      "id": "bestand",
+      "lane": "github",
+      "type": "database",
+      "icon": "download",
+      "label": "Installatiebestand",
+      "sublabel": "30 dagen bij de run",
+      "detail": "Wifi-checker-Setup-<versie>.exe, niet ondertekend."
+    },
+    {
+      "id": "installeren",
+      "lane": "pc",
+      "type": "frontend",
+      "label": "Installeren",
+      "sublabel": "Zonder beheerdersrechten",
+      "detail": "In %LOCALAPPDATA%\\Programs\\Wifi checker, alleen voor deze gebruiker. Een draaiende app stopt eerst."
+    },
+    {
+      "id": "icoon",
+      "lane": "pc",
+      "type": "frontend",
+      "icon": "star",
+      "label": "Icoon",
+      "sublabel": "Startmenu en bureaublad",
+      "detail": "De snelkoppeling start conhost --headless met de meegeleverde Node en src\\start.ts, zonder zwart venster."
+    },
+    {
+      "id": "app",
+      "lane": "pc",
+      "type": "backend",
+      "label": "Wifi checker",
+      "sublabel": "Eigen Node, Edge-venster",
+      "detail": "Dezelfde bestanden als npm start. Een tweede klik opent alleen een venster erbij."
+    },
+    {
+      "id": "rood",
+      "lane": "mis",
+      "type": "security",
+      "icon": "failure",
+      "label": "Run mislukt",
+      "sublabel": "Geen installatiebestand",
+      "detail": "GitHub toont een rood kruis bij de commit en mailt de eigenaar."
+    }
+  ],
+  "edges": [
+    {
+      "id": "push-tests",
+      "from": "push",
+      "to": "tests",
+      "label": "start de run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tests-bouwen",
+      "from": "tests",
+      "to": "bouwen",
+      "label": "alles groen",
+      "variant": "emphasis"
+    },
+    {
+      "id": "bouwen-proef",
+      "from": "bouwen",
+      "to": "proef",
+      "label": "setup.exe",
+      "variant": "emphasis"
+    },
+    {
+      "id": "proef-bestand",
+      "from": "proef",
+      "to": "bestand",
+      "label": "werkt",
+      "variant": "emphasis"
+    },
+    {
+      "id": "bestand-installeren",
+      "from": "bestand",
+      "to": "installeren",
+      "label": "downloaden",
+      "variant": "emphasis"
+    },
+    {
+      "id": "installeren-icoon",
+      "from": "installeren",
+      "to": "icoon",
+      "label": "maakt",
+      "variant": "emphasis"
+    },
+    {
+      "id": "icoon-app",
+      "from": "icoon",
+      "to": "app",
+      "label": "klik",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tests-rood",
+      "from": "tests",
+      "to": "rood",
+      "label": "test faalt",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "proef-rood",
+      "from": "proef",
+      "to": "rood",
+      "label": "installatie faalt",
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Wat er in het installatiebestand zit",
+      "items": [
+        "De app uit git (src/ en web/) en de officiële Node.",
+        "Geen metingen, netwerknamen of instellingen van de laptop."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Niet ondertekend",
+      "items": [
+        "Windows waarschuwt één keer bij een gedownload bestand.",
+        "Ondertekenen kost geld en is nog niet gekozen."
+      ]
+    }
+  ]
+}

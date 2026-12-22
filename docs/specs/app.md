@@ -11,7 +11,7 @@ De gebruiker is iemand met wifiproblemen, geen netwerkbeheerder.
 
 ## Aannames
 
-- Windows 11 met Node 24 of nieuwer. Andere systemen vallen buiten versie 1.
+- Windows 11. De geïnstalleerde app brengt Node zelf mee; wie vanuit de code start, heeft Node 24 of nieuwer nodig. Andere systemen vallen buiten versie 1.
 - De app draait met gewone rechten. Alleen herstelstappen die het nodig hebben, vragen beheerdersrechten via het Windows-venster daarvoor.
 - Windows mag in elke taal staan. De app leest daarom waarden en geen Engelse zinnen.
 
@@ -21,23 +21,25 @@ De gebruiker is iemand met wifiproblemen, geen netwerkbeheerder.
 - Een lokale server op `127.0.0.1` met een pagina in een eigen Edge-venster (`--app`). Edge zit standaard in Windows 11.
 - PowerShell 5.1 voor wat alleen Windows weet (adapter, radio, scan, ping), `netsh` voor de huidige wifi-verbinding.
 - Alleen voor ontwikkeling: `typescript`, `prettier`, `playwright` (met de Edge die er al staat).
+- Een installatiebestand met Node erbij, gebouwd door GitHub Actions. Zie [installatie.md](installatie.md).
 
 Afgevallen: Electron en Tauri (grote download of Rust nodig voor hetzelfde scherm), .NET (staat niet op de laptop).
 
 ## Commando's
 
-| Doel                     | Commando              |
-| ------------------------ | --------------------- |
-| Starten                  | `npm start`           |
-| Een storing bekijken     | `npm run demo`        |
-| Tests                    | `npm test`            |
-| Schermtests in Edge      | `npm run test:scherm` |
-| Opmaak en types nakijken | `npm run controle`    |
+| Doel                             | Commando              |
+| -------------------------------- | --------------------- |
+| Starten                          | `npm start`           |
+| Een storing bekijken             | `npm run demo`        |
+| Tests                            | `npm test`            |
+| Schermtests in Edge              | `npm run test:scherm` |
+| Opmaak en types nakijken         | `npm run controle`    |
+| De app klaarzetten in `dist/app` | `npm run bouw`        |
 
 ## Opbouw
 
 ```
-src/start.ts          start de server en opent het venster
+src/start.ts          start de server en opent het venster, of alleen een venster als de app al draait
 src/server.ts         pagina en API, alleen voor dit toestel
 src/meting/           leest Windows en het netwerk uit, trekt geen conclusies
 src/verbinding.ts     welke adapter draagt het verkeer
@@ -86,7 +88,8 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - Diagnose en advies: per oorzaak een nagebootste meting.
 - Uitlezen: nagebootste `netsh`-uitvoer in het Engels, Frans en Nederlands, en geweigerde locatietoegang.
 - Netwerktests: tegen lokale servers en onbereikbare documentatie-adressen, zodat ze geen internet nodig hebben.
-- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook.
+- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook. Een tweede start herkent de app die al draait.
+- Installatie: wat er in het installatiebestand gaat. Het installeren zelf test GitHub bij elke push.
 - Scherm: Playwright in Edge, met een controle dat de pagina niets buiten `127.0.0.1` opvraagt.
 
 ## Klaar als
@@ -100,7 +103,6 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 
 - Metingen bewaren en vergelijken over langere tijd (wanneer valt het weg?).
 - Een rapport om naar de provider te sturen, zonder netwerknamen.
-- Een installatiebestand zonder Node.
 - Instellingen van de router zelf uitlezen of aanpassen.
 
 ## Grenzen

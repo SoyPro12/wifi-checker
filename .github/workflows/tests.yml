@@ -33,6 +33,8 @@ jobs:
 
   installatie:
     name: Installatiebestand
+    # Alleen code die door de tests is gekomen, wordt een installatiebestand.
+    needs: tests
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
