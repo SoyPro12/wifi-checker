@@ -1,0 +1,18 @@
+# Claude: lokale instellingen (bevat het lokale pad van de vault)
+.claude/settings.local.json
+
+# Geheimen
+.env
+.env.*
+!.env.example
+
+# Afhankelijkheden, build en testuitvoer
+node_modules/
+dist/
+test-results/
+playwright-report/
+.playwright-mcp/
+
+# Diversen
+.DS_Store
+Thumbs.db

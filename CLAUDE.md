@@ -1,0 +1,55 @@
+# Wifi checker
+
+Doel: een offline wifi-troubleshooter en een online wifi-optimizer.
+
+- **Offline troubleshooter**: zoekt uit waarom de wifi of het internet niet werkt, en moet dus zelf werken zonder internet.
+- **Online optimizer**: helpt een verbinding die wel werkt beter te maken.
+
+Stand op 22 december 2026: alleen de projectopzet staat er. Er is nog geen code, en platform en stack zijn nog niet gekozen. De eerste schets staat in `docs/diagrammen/architectuur.html` (bron: `architectuur.json`, opnieuw te bouwen met archify); alles daarin is een voorstel tot Jonas het bevestigt. Werk deze alinea bij zodra dat verandert.
+
+Antwoord in het Nederlands.
+
+## Werkinstructies (Fable 5.2)
+
+Letterlijk van Jonas. Pas de tekst niet aan.
+
+```
+Instructions for Fable 5.2:
+Fable 5.2
+-Effort lv High
+-Every thread that runs on Fable 5.2 gets effort level high: start each new Fable thread with effort high, and if a Fable thread is running at a lower level, switch it to high before it does any work
+-Before you say it's done, run the tests and show me the output. If something is missing or broken, tell me instead of working around it
+-Please avoid stopping while you still owe work the user asked for. Be persistent and do not stop unless needed. While status notes are welcome, as is clarifying with the user on open decisions, carry on with work that does not depend on the user's answer without unnecessary stops
+-From claude.md and other rule files, start fresh in strict rules/strict style rules/"think less" lines
+-This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it. Disregard this for minimal changes
+-I let you decide when to delegate
+-Before you start, say in a line what you're about to do; brief updates while you work help the user follow along. Close with a short recap that stands on its own (what you found, what you did, and what's next), so a reader who only sees the last message has the full picture
+```
+
+## Basis-skills
+
+Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.claude/skills/`. Gebruik ze zo:
+
+- **planning-with-files**: gebruik dit bij elke taak van meer dan een paar stappen (een nieuwe netwerktest, een optimizer-functie, een scherm). Hou plan, bevindingen en voortgang bij in `task_plan.md`, `findings.md` en `progress.md` in plaats van alleen in de chat.
+- **agent-skills**: volg deze skills bij het bouwen: eerst een korte spec, test-driven werken, en een code review voor je iets als klaar meldt. Diagnoselogica (van meetresultaat naar oorzaak en oplossing) test je met nagebootste netwerkuitvoer, zodat de tests ook zonder kapotte wifi draaien.
+- **claude-mem / mem-search**: zoek bij de start van een taak in het geheugen naar eerdere beslissingen en werk over dit onderwerp; herhaal geen werk dat al gedaan is.
+- **Playwright**: test elke wijziging aan een web-app of pagina in een echte browser en bekijk het resultaat voor je zegt dat het werkt. Controleer bij de troubleshooter ook dat de pagina werkt met het netwerk uit.
+- **Context7**: zoek de actuele documentatie op voor je code schrijft of een fout zoekt in code die een externe library, framework of SDK gebruikt, en altijd bij een API die sinds je training veranderd kan zijn. Vermeld de versie die dit project gebruikt. Zet nooit een API-sleutel in de repo; aanmelden doet Jonas zelf via `/mcp`.
+- **Humanizer**: haal elke tekst voor mensen (README, documentatie, berichten, UI-teksten, en zeker de uitleg bij een wifi-probleem) door Humanizer voor je hem oplevert.
+- **obsidian-skills**: notities voor Jonas' Obsidian-vault schrijf je in Obsidian-flavored Markdown (wikilinks, callouts, properties); gebruik Bases en Canvas waar dat past.
+- **claude-obsidian**: gebruik het wanneer onderzoek, artikels of beslissingen van dit project in de Obsidian-vault moeten landen: gelinkte notities met bronnen, en af en toe de health check (dode links, wezen). Schrijf nooit in mappen die gesynchroniseerd of overschreven worden.
+- **archify**: maak een diagram bij de start van het project of van een grote wijziging (plan of architectuur), en met `archify-pr` bij het voorbereiden van een PR met een grote diff.
+- **find-skills**: als een taak om een vaardigheid vraagt die het project nog niet heeft (bijvoorbeeld netwerkdiagnose op een bepaald platform), zoek dan eerst met find-skills (skills.sh en `npx skills find`) naar een bestaande skill. Toon Jonas de beste opties met installaties en GitHub-sterren, en installeer niets zonder zijn ja.
+- **skill-creator**: als een werkwijze in dit project voor de tweede keer terugkomt (bijvoorbeeld een nieuwe netwerktest toevoegen), stel voor er een skill van te maken.
+- **claude-code-setup**: de automation-recommender is op 22 december 2026 één keer gedraaid, bij de opzet. Draai hem opnieuw als het project sterk verandert, en in elk geval zodra de stack gekozen is en de eerste code er staat.
+
+## Obsidian-vault bijhouden
+
+- De projectnotities staan in `C:\Users\jonas\Obsidian Vault\Obsidian Vault\Wifi checker\` (in WSL: `/mnt/c/Users/jonas/Obsidian Vault/Obsidian Vault/Wifi checker/`): de hub `Wifi checker.md`, `Beslissingen.md`, `Logboek.md` en `Architectuur.md`. Lees bij de start van elke taak de hub en de laatste ingangen van `Logboek.md` en `Beslissingen.md`, zodat je weet waar het project staat.
+- Werk de vault bij in dezelfde sessie, zonder het te vragen, telkens als: een taak af is, een PR geopend of gemerged is, er een beslissing valt, of de architectuur verandert. Dit is Jonas' vaste opdracht om op te slaan; je hoeft niet per keer toestemming te vragen. Concreet: een ingang in `Logboek.md`, een ingang in `Beslissingen.md` als er iets beslist is, de status en open punten in de hub, en `Architectuur.md` bij een structurele wijziging. Zet `bijgewerkt` in de properties op vandaag.
+- Gebruik daarvoor claude-obsidian waar het kan (`/claude-obsidian:save` voor een beslissing of inzicht, `/claude-obsidian:wiki-ingest` voor bronnen en onderzoek, `/claude-obsidian:wiki-query` om eerst te kijken wat de vault al weet). Kan het niet schrijven (gewoon Windows), schrijf dan rechtstreeks Markdown volgens obsidian-skills. Op 22 december 2026 stond er geen WSL op de laptop en was de vault niet geadopteerd, dus is rechtstreeks schrijven nu de werkwijze.
+- Andere projecten hebben ook een `Logboek.md`, `Beslissingen.md` en `Architectuur.md`. Link daarom met het pad erbij: `[[Wifi checker/Logboek|Logboek]]`.
+- Bereik je de vault niet (cloud-sessie, ander toestel), schrijf de update dan als `vault-updates/JJJJ-MM-DD-<onderwerp>.md` in de repo en commit hem mee. De eerstvolgende sessie op Jonas' laptop verwerkt alles in `vault-updates/` in de vault en verwijdert die bestanden daarna.
+- Schrijf alleen in de projectmap van dit project. Raak `.obsidian/` en Jonas' andere notities niet aan. Heeft Jonas een notitie zelf aangepast, vul dan aan en overschrijf die tekst niet.
+- Draai `/claude-obsidian:wiki-lint` op de projectmap bij elke mijlpaal (of minstens om de paar weken) en herstel dode links en wezen in de projectmap. Let op: de linter leest alleen een map `wiki/`, en die heeft deze vault niet. Rechtstreeks op de vault controleert hij 0 notities en meldt hij dus ook 0 dode links (nagekeken op 22 december 2026). Kopieer de projectmap daarom eerst naar `wiki/` in een tijdelijke map met een lege `.obsidian/`, draai de lint daarop met `--vault`, en kijk of `pages_scanned` klopt.
+- Een taak is pas af als de vault bijgewerkt is.
