@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Wifi checker: eerste schets (voorstel)",
+    "locale": "nl",
+    "output": "docs/diagrammen/architectuur.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "gebruiker", "type": "external", "icon": "person", "label": "Gebruiker", "sublabel": "Wifi stuk of te traag" },
+    { "id": "scherm", "type": "frontend", "label": "Scherm", "sublabel": "Werkt zonder internet" },
+    { "id": "metingen", "type": "backend", "icon": "search", "label": "Netwerkmetingen", "sublabel": "Lokaal op het toestel", "detail": "Leest de toestand van de wifi en test stap voor stap: adapter, router, DNS, internet." },
+    { "id": "troubleshooter", "type": "backend", "icon": "tool", "label": "Troubleshooter", "sublabel": "Offline: oorzaak en oplossing" },
+    { "id": "optimizer", "type": "backend", "icon": "chart", "label": "Optimizer", "sublabel": "Online: advies op maat" },
+    { "id": "netwerk", "type": "external", "icon": "gateway", "label": "Wifi en router", "sublabel": "Het netwerk van de gebruiker" },
+    { "id": "internet", "type": "external", "icon": "globe", "label": "Internet", "sublabel": "Snelheid en bereikbaarheid" }
+  ],
+  "connections": [
+    { "id": "start", "from": "gebruiker", "to": "scherm", "label": "Start controle", "variant": "emphasis" },
+    { "id": "meet", "from": "scherm", "to": "metingen", "label": "Meet", "variant": "emphasis" },
+    { "id": "test", "from": "metingen", "to": "netwerk", "label": "Test verbinding" },
+    { "id": "stuk", "from": "metingen", "to": "troubleshooter", "label": "Geen internet", "variant": "emphasis" },
+    { "id": "werkt", "from": "metingen", "to": "optimizer", "label": "Internet werkt" },
+    { "id": "snelheid", "from": "optimizer", "to": "internet", "label": "Meet snelheid" }
+  ],
+  "cards": [
+    { "dot": "amber", "title": "Nog niets gebouwd", "items": ["Platform en stack zijn nog niet gekozen.", "Deze indeling volgt alleen uit het projectdoel."] },
+    { "dot": "cyan", "title": "Vaste eis", "items": ["De troubleshooter werkt zonder internet.", "Alleen de optimizer mag internet nodig hebben."] }
+  ]
+}
