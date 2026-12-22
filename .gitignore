@@ -20,3 +20,6 @@ playwright-report/
 # Diversen
 .DS_Store
 Thumbs.db
+
+# Werkplannen van Claude (planning-with-files); wat blijft, staat in de vault
+.planning/

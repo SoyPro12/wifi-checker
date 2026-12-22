@@ -1,0 +1,10 @@
+# Skills van anderen en gegenereerde diagrammen blijven zoals ze zijn
+.claude/skills/archify/
+.claude/skills/archify-pr/
+.claude/skills/find-skills/
+docs/diagrammen/
+metingen/
+skills-lock.json
+package-lock.json
+CLAUDE.md
+.planning/

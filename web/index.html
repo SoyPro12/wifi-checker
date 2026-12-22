@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wifi checker</title>
+    <link rel="icon" href="/icoon.svg" />
+    <link rel="stylesheet" href="/stijl.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header id="veld" data-status="rust">
+      <nav aria-label="Onderdelen">
+        <button type="button" data-deel="controle" aria-current="page">Controle</button>
+        <button type="button" data-deel="sneller">Sneller maken</button>
+      </nav>
+      <div id="kop" aria-live="polite">
+        <h1 id="titel"></h1>
+        <p id="uitleg"></p>
+      </div>
+      <div id="beeld"></div>
+      <button type="button" id="start"></button>
+    </header>
+    <main id="inhoud"></main>
+  </body>
+</html>

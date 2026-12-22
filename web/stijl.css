@@ -1,0 +1,480 @@
+:root {
+  color-scheme: light dark;
+  --papier: #ffffff;
+  --inkt: #16202e;
+  --zacht: #55606f;
+  --lijn: #d5dbe3;
+  --vlak: #eef2f7;
+  --accent: #2446b8;
+  --buur: #8a95a5;
+  --veld: #2446b8;
+  --op-veld: #ffffff;
+  --kop: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  --tekst: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --rand: clamp(20px, 5vw, 56px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --papier: #141b26;
+    --inkt: #eaeff6;
+    --zacht: #a5b0c0;
+    --lijn: #334053;
+    --vlak: #1f2937;
+    --accent: #8ba4ff;
+    --buur: #7c899c;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--papier);
+  color: var(--inkt);
+  font: 16px/1.55 var(--tekst);
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul {
+  margin: 0;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Het gekleurde veld bovenaan zegt in één blik hoe het ervoor staat. */
+#veld {
+  background: var(--veld);
+  color: var(--op-veld);
+  padding: 0 0 36px;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+  overflow: hidden;
+}
+#veld[data-status="goed"] {
+  --veld: #0b6b50;
+}
+#veld[data-status="let-op"] {
+  --veld: #f2b632;
+  --op-veld: #16202e;
+}
+#veld[data-status="stuk"] {
+  --veld: #b9301b;
+}
+#veld :focus-visible {
+  outline-color: var(--op-veld);
+}
+nav {
+  display: flex;
+  gap: 28px;
+  padding: 18px var(--rand) 0;
+}
+nav button {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 6px 0;
+  color: inherit;
+}
+nav button[aria-current] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+#kop {
+  padding: 40px var(--rand) 0;
+  min-height: 190px;
+}
+h1 {
+  font: 700 clamp(32px, 5.4vw, 54px) / 1.05 var(--kop);
+  max-width: 20ch;
+  text-wrap: balance;
+}
+#uitleg {
+  margin-top: 14px;
+  max-width: 62ch;
+  font-size: 17px;
+}
+#start {
+  margin: 28px var(--rand) 0;
+}
+#start,
+.knop {
+  border: 0;
+  border-radius: 6px;
+  padding: 11px 20px;
+  font-weight: 600;
+}
+#start {
+  background: var(--op-veld);
+  color: var(--veld);
+}
+#start:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--op-veld) 40%, transparent);
+}
+
+/* De kabel: van je laptop tot aan de websites, met de breuk op de juiste plek. */
+.kabel {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  list-style: none;
+  padding: 0;
+  margin: 26px 0 0;
+}
+.kabel li {
+  position: relative;
+  padding: 44px 12px 0 var(--rand);
+}
+.kabel li:not(:first-child) {
+  padding-left: 12px;
+}
+.kabel li::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: currentColor;
+}
+.kabel .stekker {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--veld);
+  border: 6px solid currentColor;
+  transition: background-color 0.2s;
+}
+.kabel li[data-status="let-op"] .stekker {
+  background: currentColor;
+  border-radius: 50%;
+}
+.kabel strong {
+  display: block;
+  font: 600 19px/1.3 var(--kop);
+}
+.kabel span {
+  font-size: 14px;
+  line-height: 1.35;
+  display: block;
+}
+.kabel li[data-status="niet-getest"]::before,
+.kabel li[data-status="wacht"]::before {
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 14px);
+  opacity: 0.55;
+}
+.kabel li[data-status="niet-getest"] .stekker,
+.kabel li[data-status="wacht"] .stekker {
+  border-width: 3px;
+}
+/* De breuk zit net voor de schakel die niet antwoordt. */
+.kabel li[data-status="stuk"]::before {
+  left: 64px;
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 14px);
+  opacity: 0.55;
+}
+.kabel li[data-status="stuk"]:first-child::before {
+  left: calc(var(--rand) + 52px);
+}
+.kabel li[data-status="stuk"] .stekker {
+  background: none;
+  border: 0;
+  width: 44px;
+  height: 36px;
+  top: 0;
+}
+.kabel li[data-status="stuk"]:not(:first-child) .stekker {
+  left: 0;
+}
+.kabel .stekker svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.kabel.bezig li[data-status="wacht"]::before {
+  animation: stroom 0.9s linear infinite;
+  opacity: 0.9;
+}
+@keyframes stroom {
+  to {
+    background-position: 14px 0;
+  }
+}
+
+/* Cijfers van de snelheidstest */
+.cijfers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 56px;
+  padding: 26px var(--rand) 0;
+  margin: 0;
+}
+.cijfers dt {
+  font-size: 15px;
+}
+.cijfers dd {
+  margin: 0;
+}
+.cijfers .waarde {
+  font: 600 44px/1.1 var(--kop);
+}
+.cijfers small {
+  font-size: 14px;
+}
+
+/* Onder het veld */
+main {
+  padding: 36px var(--rand) 56px;
+  max-width: 1080px;
+}
+main h2 {
+  font: 600 24px/1.25 var(--kop);
+  margin-bottom: 14px;
+}
+main section + section {
+  margin-top: 44px;
+}
+.stappen {
+  padding-left: 1.4em;
+  max-width: 68ch;
+}
+.stappen li {
+  padding: 4px 0 4px 6px;
+}
+.stappen li::marker {
+  font: 600 17px var(--kop);
+  color: var(--accent);
+}
+.knoppen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.knop {
+  background: var(--vlak);
+  color: var(--inkt);
+}
+.knop:first-child {
+  background: var(--accent);
+  color: var(--papier);
+}
+.knop:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.knop small {
+  display: block;
+  font-weight: 400;
+}
+.melding {
+  margin-top: 14px;
+  min-height: 1.55em;
+}
+.opmerking {
+  border-top: 1px solid var(--lijn);
+  padding-top: 18px;
+  max-width: 68ch;
+  color: var(--zacht);
+}
+.opmerking .knoppen {
+  margin-top: 10px;
+}
+.opmerking .knop {
+  background: var(--vlak);
+  color: var(--inkt);
+}
+.tip {
+  padding: 22px 0;
+  border-top: 1px solid var(--lijn);
+}
+.tip h3 {
+  font: 600 20px/1.3 var(--kop);
+}
+.tip .waarom {
+  max-width: 68ch;
+  margin: 6px 0 8px;
+  color: var(--zacht);
+}
+.winst {
+  font-size: 14px;
+  font-weight: 600;
+}
+.uitleg {
+  max-width: 68ch;
+  color: var(--zacht);
+}
+
+/* Grafiek */
+.grafieken {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 28px;
+  margin-top: 18px;
+}
+.grafiek {
+  position: relative;
+  max-width: 620px;
+  margin: 0;
+}
+.grafiek figcaption {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.grafiek svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.grafiek .as {
+  stroke: var(--lijn);
+}
+.grafiek text {
+  fill: var(--zacht);
+  font: 12px var(--tekst);
+}
+.grafiek .naam {
+  fill: var(--inkt);
+  font-weight: 600;
+}
+.golf {
+  fill: color-mix(in srgb, var(--buur) 12%, transparent);
+  stroke: var(--buur);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.golf.eigen {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: var(--accent);
+}
+.golf:hover,
+.golf:focus {
+  stroke-width: 4;
+  outline: none;
+}
+.legenda {
+  display: flex;
+  gap: 22px;
+  font-size: 14px;
+  margin-top: 10px;
+}
+.legenda span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 3px solid var(--buur);
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.legenda .eigen::before {
+  border-color: var(--accent);
+}
+.wijzer {
+  position: absolute;
+  pointer-events: none;
+  background: var(--inkt);
+  color: var(--papier);
+  border-radius: 5px;
+  padding: 5px 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+}
+details {
+  margin-top: 16px;
+}
+summary {
+  cursor: pointer;
+}
+.tabel {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 14px;
+}
+th,
+td {
+  text-align: left;
+  padding: 5px 22px 5px 0;
+  border-bottom: 1px solid var(--lijn);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .kabel {
+    grid-template-columns: 1fr;
+    margin-top: 20px;
+  }
+  .kabel li,
+  .kabel li:not(:first-child) {
+    padding: 4px var(--rand) 18px calc(var(--rand) + 46px);
+    min-height: 62px;
+  }
+  .kabel li::before,
+  .kabel li[data-status="stuk"]::before,
+  .kabel li[data-status="stuk"]:first-child::before {
+    top: 0;
+    bottom: 0;
+    left: calc(var(--rand) + 9px);
+    right: auto;
+    width: 8px;
+    height: auto;
+  }
+  .kabel li[data-status="niet-getest"]::before,
+  .kabel li[data-status="wacht"]::before,
+  .kabel li[data-status="stuk"]::before {
+    background: repeating-linear-gradient(currentColor 0 3px, transparent 3px 14px);
+  }
+  .kabel li[data-status="stuk"]::before,
+  .kabel li[data-status="stuk"]:first-child::before {
+    top: 40px;
+  }
+  .kabel .stekker,
+  .kabel li[data-status="stuk"]:not(:first-child) .stekker {
+    left: var(--rand);
+  }
+  .kabel li[data-status="stuk"] .stekker {
+    left: calc(var(--rand) - 9px);
+    rotate: 90deg;
+  }
+  .kabel li[data-status="stuk"]:not(:first-child) .stekker {
+    left: calc(var(--rand) - 9px);
+  }
+  @keyframes stroom {
+    to {
+      background-position: 0 14px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .kabel li::before,
+  .kabel .stekker {
+    forced-color-adjust: none;
+  }
+}

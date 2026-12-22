@@ -1,0 +1,210 @@
+// Voegt de losse metingen samen. Trekt geen conclusies: dat doen diagnose.ts en advies.ts.
+import type { Interface, Meting, Netwerk, OptimaliseerMeting, PingReeks, Scan, WindowsStand } from "../types.ts";
+import { kiesVerbinding } from "../verbinding.ts";
+import { dnsTijd, type Doelen, INTERNET, meetBereik } from "./bereik.ts";
+import { blokVan, isGeweigerd, kanaalVanFrequentie, leesInterface } from "./netsh.ts";
+import { netsh, script } from "./powershell.ts";
+import { meetSnelheid } from "./snelheid.ts";
+
+export interface RuweStand {
+  interfaces: {
+    naam: string;
+    omschrijving: string;
+    type: string;
+    actief: boolean;
+    ipv4: string[];
+    ipv6: string[];
+    gateways: string[];
+    dns: string[];
+  }[];
+  bron: string[];
+  dienst: string;
+  radio: string;
+  ssid: string | null;
+  profiel: string | null;
+  bekendeNetwerken: string[];
+  datalimiet: boolean;
+  uitgeschakeld: string | null;
+  proxy: string | null;
+  proxyScript?: boolean;
+}
+
+const VPN =
+  /\b(vpn|tap|tun|tunnel|wintun|wireguard|tailscale|zerotier)\b|tap-windows|openvpn|anyconnect|fortinet|pangp|globalprotect|juniper|sonicwall|check point/i;
+const VIRTUEEL = /virtual|vmware|hyper-v|host-only|loopback|npcap/i;
+const RADIO: Record<string, WindowsStand["radio"]> = { On: "aan", Off: "uit", Disabled: "geblokkeerd" };
+
+export function leesStand(ruw: RuweStand): WindowsStand {
+  const route = ruw.interfaces.find((i) => ruw.bron.some((adres) => i.ipv4.includes(adres) || i.ipv6.includes(adres)));
+  const interfaces = ruw.interfaces.map((i): Interface => {
+    const gateways = i.gateways.filter((g) => g !== "0.0.0.0" && g !== "::");
+    // Gaat het verkeer langs een "netwerkkaart" zonder router, dan is het een vpn die zich als kabel voordoet.
+    const isVpn = VPN.test(i.omschrijving) || (i === route && !gateways.length);
+    return {
+      naam: i.naam,
+      soort:
+        i.type === "Wireless80211"
+          ? "wifi"
+          : /^wwan/i.test(i.type)
+            ? "mobiel"
+            : /ethernet/i.test(i.type) && !isVpn
+              ? "kabel"
+              : "anders",
+      actief: i.actief,
+      ipv4: i.ipv4,
+      gateway: gateways.find((g) => !g.includes(":")) ?? gateways[0] ?? null,
+      ipv6: i.ipv6.some((adres) => /^[23]/.test(adres)),
+      virtueel: VIRTUEEL.test(i.omschrijving),
+      // fec0:: zijn oude standaardwaarden van Windows waar nooit een server achter zit.
+      dns: [...new Set(i.dns.filter((d) => !d.startsWith("fec0:")))],
+    };
+  });
+  return {
+    interfaces,
+    routeVia: route?.naam ?? null,
+    radio: RADIO[ruw.radio] ?? "onbekend",
+    wifiDienst: ruw.dienst === "Running" ? "actief" : ruw.dienst === "Stopped" ? "gestopt" : "onbekend",
+    uitgeschakeldeAdapter: ruw.uitgeschakeld,
+    proxy: ruw.proxy || null,
+    proxyScript: !!ruw.proxyScript,
+    datalimiet: ruw.datalimiet,
+    ssid: ruw.ssid,
+    profiel: ruw.profiel,
+    bekendeNetwerken: ruw.bekendeNetwerken,
+  };
+}
+
+interface RuweScan {
+  toegang: boolean;
+  netwerken: { ssid: string; bssid: string; rssi: number; khz: number; phy: string }[];
+}
+const STANDAARD: Record<string, string> = {
+  HT: "802.11n",
+  Vht: "802.11ac",
+  HE: "802.11ax",
+  Eht: "802.11be",
+  Ofdm: "802.11a",
+  Erp: "802.11g",
+  Hrdsss: "802.11b",
+};
+
+/** Eén router zendt vaak meerdere netwerken uit. Hun hardware-adressen verschillen dan alleen vooraan of achteraan. */
+const routerDeel = (bssid: string) => bssid.toLowerCase().split(/[:-]/).slice(1, 5).join(":");
+
+/** Het hardware-adres gaat niet mee naar het scherm. */
+export function leesScan(ruw: RuweScan, ssid: string | null): Scan {
+  if (!ruw.toegang) return { status: "geweigerd" };
+  const eigen = new Set(ruw.netwerken.filter((n) => ssid && n.ssid === ssid).map((n) => routerDeel(n.bssid)));
+  const netwerken = ruw.netwerken.flatMap((n): Netwerk[] => {
+    const plek = kanaalVanFrequentie(n.khz);
+    return plek
+      ? [
+          {
+            ssid: n.ssid,
+            rssi: n.rssi,
+            ...plek,
+            standaard: STANDAARD[n.phy] ?? null,
+            eigen: eigen.has(routerDeel(n.bssid)),
+          },
+        ]
+      : [];
+  });
+  return { status: "ok", netwerken: netwerken.sort((a, b) => b.rssi - a.rssi) };
+}
+
+export const scan = async (ssid: string | null): Promise<Scan> =>
+  script<RuweScan>("scan.ps1", [], 20_000).then(
+    (ruw) => leesScan(ruw, ssid),
+    () => ({ status: "mislukt" }),
+  );
+
+async function pingen(doelen: string[], aantal: number, tussenMs: number): Promise<Record<string, PingReeks>> {
+  const args = ["-Doelen", doelen.join(","), "-Aantal", `${aantal}`, "-TussenMs", `${tussenMs}`];
+  const antwoorden = await script<Record<string, number[]>>("ping.ps1", args);
+  return Object.fromEntries(doelen.map((d) => [d, { verstuurd: aantal, ms: antwoorden[d] ?? [] }]));
+}
+/** Een ping die niet kon starten is geen verloren pakketje: dan is er geen meting. */
+const pingenOfNiets = (...args: Parameters<typeof pingen>) =>
+  pingen(...args).catch(() => ({}) as Record<string, PingReeks>);
+
+const PING_DOEL = "1.1.1.1";
+
+export type Stap = "windows" | "verbinding" | "omgeving" | "download" | "upload";
+export type Voortgang = (stap: Stap, mbps?: number) => void;
+
+export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = INTERNET): Promise<Meting> {
+  opVoortgang("windows");
+  const windows = leesStand(await script<RuweStand>("windows.ps1"));
+  opVoortgang("verbinding");
+
+  const { drager, wifi, vpn } = kiesVerbinding(windows);
+  // Een mobiel netwerk heeft geen router in huis.
+  const router = (drager?.soort !== "mobiel" && drager?.gateway) || null;
+
+  if (!drager && !vpn) {
+    const kanScannen =
+      !!wifi && windows.radio !== "uit" && windows.radio !== "geblokkeerd" && windows.wifiDienst !== "gestopt";
+    const buurt = kanScannen ? await scan(null) : null;
+    return {
+      windows,
+      wifi: null,
+      locatieGeweigerd: buurt?.status === "geweigerd",
+      bekendInBereik:
+        buurt?.status === "ok"
+          ? windows.bekendeNetwerken.filter((naam) => buurt.netwerken.some((n) => n.ssid === naam))
+          : null,
+      routerPing: null,
+      internetPing: null,
+      bereik: null,
+    };
+  }
+
+  const dns = [...new Set([vpn, drager].flatMap((i) => i?.dns ?? []))];
+  const [wlan, pings, bereik] = await Promise.all([
+    wifi?.actief ? netsh("wlan", "show", "interfaces") : "",
+    pingenOfNiets(router ? [router, PING_DOEL] : [PING_DOEL], 10, 200),
+    meetBereik(dns, windows.proxy, doelen),
+  ]);
+  return {
+    windows,
+    wifi: leesInterface(blokVan(wlan, wifi?.naam ?? ""), windows.ssid),
+    locatieGeweigerd: isGeweigerd(wlan),
+    bekendInBereik: null,
+    routerPing: (router && pings[router]) || null,
+    internetPing: pings[PING_DOEL] ?? null,
+    bereik,
+  };
+}
+
+/** De tweede helft van 'Sneller maken'. Heeft een geslaagde controle nodig. */
+export async function meetSnelheden(meting: Meting, opVoortgang: Voortgang = () => {}): Promise<OptimaliseerMeting> {
+  // Eerst scannen, want tijdens een scan verlaat de adapter even het kanaal en dat vertraagt de snelheidstest.
+  opVoortgang("omgeving");
+  const buurt = meting.windows.radio === "aan" ? await scan(meting.windows.ssid) : ({ status: "mislukt" } as const);
+  // Tijdens de controle liep er van alles tegelijk. Meet DNS nu apart, anders lijkt een server trager dan hij is.
+  const servers = [
+    ...new Set(meting.windows.interfaces.flatMap((i) => (i.naam === meting.windows.routeVia ? i.dns : []))),
+  ];
+  const dnsSysteemMs = await dnsTijd(servers, INTERNET.dnsNaam);
+  const dnsOpenbaarMs = await dnsTijd(INTERNET.dnsOpenbaar, INTERNET.dnsNaam);
+  const richting = async (r: "download" | "upload") => {
+    opVoortgang(r);
+    const [mbps, pings] = await Promise.all([
+      meetSnelheid(r, (nu) => opVoortgang(r, nu)),
+      pingenOfNiets([PING_DOEL], 10, 350),
+    ]);
+    return { mbps, belast: mbps === null ? null : (pings[PING_DOEL] ?? null) };
+  };
+  const omlaag = await richting("download");
+  const omhoog = await richting("upload");
+  return {
+    meting: { ...meting, bereik: meting.bereik && { ...meting.bereik, dnsSysteemMs, dnsOpenbaarMs } },
+    scan: buurt,
+    snelheid: {
+      downloadMbps: omlaag.mbps,
+      uploadMbps: omhoog.mbps,
+      belastDownload: omlaag.belast,
+      belastUpload: omhoog.belast,
+    },
+  };
+}

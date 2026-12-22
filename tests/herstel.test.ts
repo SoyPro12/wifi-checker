@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { diagnose } from "../src/diagnose.ts";
+import { HERSTEL, herstel, isHerstelId, type Opdracht } from "../src/herstel.ts";
+import { gezond, metingen } from "../src/voorbeelden.ts";
+
+const opnemen = () => {
+  const gedaan: Opdracht[] = [];
+  return { gedaan, doe: async (o: Opdracht) => void gedaan.push(o) };
+};
+const ontcijfer = (o: Opdracht) => Buffer.from(o.args.at(-1)!, "base64").toString("utf16le");
+/** Het script dat met beheerdersrechten draait, zit gecodeerd in het buitenste script. */
+const binnenste = (o: Opdracht) =>
+  Buffer.from(/-EncodedCommand','([^']+)'/.exec(ontcijfer(o))![1]!, "base64").toString("utf16le");
+
+test("opnieuw verbinden gebruikt de namen uit de meting, als losse argumenten", async () => {
+  const m = gezond();
+  m.windows.profiel = 'Rare "naam" & calc';
+  const { gedaan, doe } = opnemen();
+  assert.equal((await herstel("opnieuw-verbinden", m, doe)).gelukt, true);
+  assert.deepEqual(
+    gedaan.map((o) => o.args),
+    [
+      ["wlan", "disconnect", "interface=Wi-Fi"],
+      ["wlan", "connect", 'name=Rare "naam" & calc', "interface=Wi-Fi"],
+    ],
+  );
+});
+
+test("zonder profiel wordt de verbinding niet verbroken", async () => {
+  const m = gezond();
+  m.windows.profiel = null;
+  const { gedaan, doe } = opnemen();
+  assert.equal((await herstel("opnieuw-verbinden", m, doe)).gelukt, false);
+  assert.equal(gedaan.length, 0);
+});
+
+test("een adapternaam kan geen eigen opdracht toevoegen", async () => {
+  const m = metingen["adapter-uit"]();
+  m.windows.uitgeschakeldeAdapter = "Wi-Fi'; Remove-Item x; '";
+  const { gedaan, doe } = opnemen();
+  await herstel("adapter-inschakelen", m, doe);
+  assert.match(binnenste(gedaan[0]!), /Enable-NetAdapter -Name 'Wi-Fi''; Remove-Item x; ''' -Confirm:\$false$/);
+});
+
+test("een mislukte stap met beheerdersrechten legt uit wat er nodig is", async () => {
+  const r = await herstel("dienst-starten", gezond(), async () => {
+    throw new Error("geannuleerd");
+  });
+  assert.equal(r.gelukt, false);
+  assert.match(r.tekst, /klik op Ja/i);
+});
+
+test("elke stap die de diagnose aanbiedt, kan met die meting ook echt starten", () => {
+  for (const [naam, maak] of Object.entries(metingen)) {
+    for (const id of diagnose(maak()).herstel) {
+      assert.ok(HERSTEL[id].opdrachten(maak()), `${naam}: ${id} heeft te weinig gegevens`);
+    }
+  }
+});
+
+test("onbekende namen zijn geen herstelstap", () => {
+  assert.ok(isHerstelId("dns-legen"));
+  for (const x of ["format", "constructor", "__proto__", "", 3, null]) assert.ok(!isHerstelId(x));
+});
+
+test("met twee wifi-adapters gaat de stap over de adapter die verbonden is", async () => {
+  const m = gezond();
+  m.windows.interfaces.unshift({ naam: "Wi-Fi oud", soort: "wifi", actief: false, ipv4: [], gateway: null, dns: [] });
+  const { gedaan, doe } = opnemen();
+  await herstel("adapter-herstarten", m, doe);
+  assert.match(binnenste(gedaan[0]!), /-Name 'Wi-Fi' /);
+});
