@@ -299,6 +299,64 @@ main section + section {
   background: var(--vlak);
   color: var(--inkt);
 }
+/* De app vraagt iets: een kader, zodat het niet tussen de uitleg verdwijnt. */
+.vraag {
+  max-width: 68ch;
+  padding: 18px 22px 20px;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+}
+.vraag + .vraag {
+  margin-top: 16px;
+}
+.vraag h3 {
+  font: 600 20px/1.3 var(--kop);
+}
+.gevolgen {
+  margin-top: 8px;
+  padding-left: 1.2em;
+  color: var(--zacht);
+}
+.gevolgen li {
+  padding: 2px 0;
+}
+.naast-vraag .knop:first-child {
+  background: var(--vlak);
+  color: var(--inkt);
+}
+.verbeter {
+  margin-top: 16px;
+}
+/* Wat de app zelf deed, met per stap of het hielp. */
+.gedaan {
+  list-style: none;
+  padding: 0;
+  max-width: 68ch;
+}
+.logboek .uitleg + .gedaan {
+  margin-top: 10px;
+}
+.gedaan li {
+  position: relative;
+  padding: 6px 0 6px 30px;
+}
+.gedaan li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.85em;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 3px solid var(--zacht);
+}
+.gedaan li[data-effect="hielp"]::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.gedaan li[data-effect="mislukt"] {
+  color: var(--zacht);
+}
 .tip {
   padding: 22px 0;
   border-top: 1px solid var(--lijn);

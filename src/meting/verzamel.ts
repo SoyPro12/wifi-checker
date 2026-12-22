@@ -16,6 +16,7 @@ export interface RuweStand {
     ipv6: string[];
     gateways: string[];
     dns: string[];
+    dnsVast?: boolean;
   }[];
   bron: string[];
   dienst: string;
@@ -57,6 +58,7 @@ export function leesStand(ruw: RuweStand): WindowsStand {
       virtueel: VIRTUEEL.test(i.omschrijving),
       // fec0:: zijn oude standaardwaarden van Windows waar nooit een server achter zit.
       dns: [...new Set(i.dns.filter((d) => !d.startsWith("fec0:")))],
+      dnsVast: !!i.dnsVast,
     };
   });
   return {
@@ -76,7 +78,7 @@ export function leesStand(ruw: RuweStand): WindowsStand {
 
 interface RuweScan {
   toegang: boolean;
-  netwerken: { ssid: string; bssid: string; rssi: number; khz: number; phy: string }[];
+  netwerken: { ssid: string; bssid: string; rssi: number; khz: number; phy: string; open?: boolean }[];
 }
 const STANDAARD: Record<string, string> = {
   HT: "802.11n",
@@ -105,6 +107,7 @@ export function leesScan(ruw: RuweScan, ssid: string | null): Scan {
             ...plek,
             standaard: STANDAARD[n.phy] ?? null,
             eigen: eigen.has(routerDeel(n.bssid)),
+            ...(n.open ? { open: true } : {}),
           },
         ]
       : [];
@@ -145,14 +148,15 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
     const kanScannen =
       !!wifi && windows.radio !== "uit" && windows.radio !== "geblokkeerd" && windows.wifiDienst !== "gestopt";
     const buurt = kanScannen ? await scan(null) : null;
+    const inBereik = buurt?.status === "ok" ? buurt.netwerken : null;
+    const bekendInBereik = inBereik && windows.bekendeNetwerken.filter((naam) => inBereik.some((n) => n.ssid === naam));
     return {
       windows,
       wifi: null,
       locatieGeweigerd: buurt?.status === "geweigerd",
-      bekendInBereik:
-        buurt?.status === "ok"
-          ? windows.bekendeNetwerken.filter((naam) => buurt.netwerken.some((n) => n.ssid === naam))
-          : null,
+      bekendInBereik,
+      // Zendt iemand een bekende naam ook zonder wachtwoord uit, dan telt het netwerk als open.
+      onbeveiligd: bekendInBereik?.filter((naam) => inBereik?.some((n) => n.ssid === naam && n.open)) ?? [],
       routerPing: null,
       internetPing: null,
       bereik: null,
@@ -176,16 +180,21 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
   };
 }
 
+/**
+ * Hoelang doet de DNS-server van deze verbinding over een naam? Los gemeten, want tijdens de controle loopt er
+ * van alles tegelijk en dan lijkt een server trager dan hij is.
+ */
+export function meetDns(meting: Meting): Promise<number | null> {
+  const { routeVia, interfaces } = meting.windows;
+  return dnsTijd([...new Set(interfaces.flatMap((i) => (i.naam === routeVia ? i.dns : [])))], INTERNET.dnsNaam);
+}
+
 /** De tweede helft van 'Sneller maken'. Heeft een geslaagde controle nodig. */
 export async function meetSnelheden(meting: Meting, opVoortgang: Voortgang = () => {}): Promise<OptimaliseerMeting> {
   // Eerst scannen, want tijdens een scan verlaat de adapter even het kanaal en dat vertraagt de snelheidstest.
   opVoortgang("omgeving");
   const buurt = meting.windows.radio === "aan" ? await scan(meting.windows.ssid) : ({ status: "mislukt" } as const);
-  // Tijdens de controle liep er van alles tegelijk. Meet DNS nu apart, anders lijkt een server trager dan hij is.
-  const servers = [
-    ...new Set(meting.windows.interfaces.flatMap((i) => (i.naam === meting.windows.routeVia ? i.dns : []))),
-  ];
-  const dnsSysteemMs = await dnsTijd(servers, INTERNET.dnsNaam);
+  const dnsSysteemMs = await meetDns(meting);
   const dnsOpenbaarMs = await dnsTijd(INTERNET.dnsOpenbaar, INTERNET.dnsNaam);
   const richting = async (r: "download" | "upload") => {
     opVoortgang(r);

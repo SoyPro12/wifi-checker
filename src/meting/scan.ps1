@@ -20,6 +20,6 @@ if (-not $adapters.Count) { throw 'Geen wifi-adapter.' }
 [ordered]@{
   toegang   = $true
   netwerken = @($adapters[0].NetworkReport.AvailableNetworks | ForEach-Object {
-      [ordered]@{ ssid = $_.Ssid; bssid = $_.Bssid; rssi = [int]$_.NetworkRssiInDecibelMilliwatts; khz = $_.ChannelCenterFrequencyInKilohertz; phy = "$($_.PhyKind)" }
+      [ordered]@{ ssid = $_.Ssid; bssid = $_.Bssid; rssi = [int]$_.NetworkRssiInDecibelMilliwatts; khz = $_.ChannelCenterFrequencyInKilohertz; phy = "$($_.PhyKind)"; open = "$($_.SecuritySettings.NetworkAuthenticationType)" -in 'None', 'Open80211' }
     })
 } | ConvertTo-Json -Depth 4 -Compress

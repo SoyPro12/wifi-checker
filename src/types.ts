@@ -31,6 +31,8 @@ export interface Interface {
   /** Hoort bij een programma zoals VMware of Hyper-V, dus er zit geen echte kabel in. */
   virtueel?: boolean;
   dns: string[];
+  /** De DNS-servers zijn op de laptop met de hand ingesteld en komen dus niet van het netwerk. */
+  dnsVast?: boolean;
 }
 
 /** Wat Windows zelf weet, zonder iets over het netwerk te versturen. */
@@ -60,6 +62,8 @@ export interface Netwerk {
   standaard: string | null;
   /** Komt van je eigen router, ook als het een andere of verborgen naam heeft, zoals een gastnetwerk. */
   eigen: boolean;
+  /** Zonder wachtwoord of versleuteling. */
+  open?: boolean;
 }
 
 export type Scan = { status: "ok"; netwerken: Netwerk[] } | { status: "geweigerd" | "mislukt" };
@@ -92,6 +96,8 @@ export interface Meting {
   locatieGeweigerd: boolean;
   /** Bekende netwerken die nu in de buurt zijn. Alleen gemeten als er geen verbinding is. */
   bekendInBereik: string[] | null;
+  /** De bekende netwerken in de buurt die geen wachtwoord hebben. */
+  onbeveiligd?: string[];
   routerPing: PingReeks | null;
   internetPing: PingReeks | null;
   bereik: Bereik | null;
@@ -101,9 +107,14 @@ export type HerstelId =
   | "opnieuw-verbinden"
   | "bekend-netwerk"
   | "dns-legen"
+  | "wifi-aanzetten"
   | "adapter-inschakelen"
   | "adapter-herstarten"
   | "dienst-starten"
+  | "dns-openbaar"
+  | "dns-automatisch"
+  | "proxy-uitzetten"
+  | "proxy-aanzetten"
   | "open-wifi"
   | "open-vliegtuigstand"
   | "open-locatie"
@@ -131,6 +142,8 @@ export interface Uitkomst {
   uitleg: string;
   stappen: string[];
   herstel: HerstelId[];
+  /** Er komt niets meer door de verbinding. Een stap die de wifi even verbreekt, kost dan niets. */
+  zonderVerkeer: boolean;
   schakels: Schakel[];
   opmerkingen: { tekst: string; herstel?: HerstelId }[];
 }

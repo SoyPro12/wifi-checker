@@ -221,3 +221,62 @@ test("alleen IPv6 en een aanmeldpagina: niet beweren dat er geen adres is", () =
   Object.assign(m.windows.interfaces[0]!, { ipv4: [], ipv6: true, gateway: "fe80::1" });
   assert.equal(diagnose(m).oorzaak, "aanmeldpagina");
 });
+
+test("er komt niets meer door de verbinding: alleen dan kost opnieuw verbinden niets", () => {
+  const zonder = Object.entries(metingen)
+    .filter(([, maak]) => diagnose(maak()).zonderVerkeer)
+    .map(([naam]) => naam);
+  assert.deepEqual(zonder.sort(), [
+    "adapter-uit",
+    "dienst-gestopt",
+    "geen-adapter",
+    "geen-bekend-netwerk",
+    "geen-ip",
+    "niet-verbonden",
+    "router-weg",
+    "wifi-uit",
+    "zwak-signaal",
+  ]);
+});
+
+test("met de hand ingestelde DNS-servers die niet antwoorden: terug naar automatisch in plaats van een andere server", () => {
+  const m = metingen["dns-eigen"]();
+  m.windows.interfaces[0]!.dnsVast = true;
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "dns-eigen");
+  assert.match(u.uitleg, /met de hand is ingesteld/);
+  assert.deepEqual(u.herstel, ["dns-legen", "dns-automatisch", "open-dns"]);
+  assert.deepEqual(u.opmerkingen, [], "de vraag staat al bij de oorzaak");
+});
+
+test("met de hand ingestelde DNS-servers die werken: een opmerking met de weg terug", () => {
+  const m = gezond();
+  m.windows.interfaces[0]!.dnsVast = true;
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "alles-goed");
+  assert.deepEqual(
+    u.opmerkingen.map((o) => o.herstel),
+    ["dns-automatisch"],
+  );
+  assert.match(u.opmerkingen[0]!.tekst, /192\.0\.2\.1/);
+});
+
+test("zonder eigen wifi of kabel biedt de app geen andere DNS-server aan", () => {
+  const m = metingen["dns-eigen"]();
+  m.windows.interfaces.push({
+    naam: "VPN",
+    soort: "anders",
+    actief: true,
+    ipv4: ["198.51.100.7"],
+    gateway: null,
+    dns: [],
+  });
+  m.windows.routeVia = "VPN";
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "dns-eigen");
+  assert.deepEqual(u.herstel, ["dns-legen", "open-dns"]);
+  assert.ok(
+    u.stappen.some((s) => /1\.1\.1\.1/.test(s)),
+    "dan legt de app uit hoe het met de hand kan",
+  );
+});

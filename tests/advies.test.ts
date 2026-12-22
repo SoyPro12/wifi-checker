@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advies, drukte } from "../src/advies.ts";
+import { advies, drukte, watVeranderde } from "../src/advies.ts";
 import { ping, snel, traag } from "../src/voorbeelden.ts";
 
 const ids = (a: ReturnType<typeof advies>) => a.tips.map((t) => t.id);
@@ -107,4 +107,44 @@ test("op de kabel geen wifi-advies, ook al is wifi verbonden", () => {
   const a = advies(o);
   assert.deepEqual(a.tips, []);
   assert.match(a.rem.titel, /900 Mbps/);
+});
+
+test("trage DNS: de app kan een andere server instellen, behalve met een vpn of met de hand gekozen servers", () => {
+  const traagDns = () => {
+    const o = snel();
+    Object.assign(o.meting.bereik!, { dnsSysteemMs: 140, dnsOpenbaarMs: 15 });
+    return o;
+  };
+  const tip = (o: ReturnType<typeof snel>) => advies(o).tips.find((t) => t.id === "dns")!;
+  assert.equal(tip(traagDns()).herstel, "dns-openbaar");
+
+  const vast = traagDns();
+  vast.meting.windows.interfaces[0]!.dnsVast = true;
+  assert.equal(tip(vast).herstel, "open-dns");
+
+  const vpn = traagDns();
+  vpn.meting.windows.interfaces.push({ naam: "VPN", soort: "anders", actief: true, ipv4: [], gateway: null, dns: [] });
+  vpn.meting.windows.routeVia = "VPN";
+  assert.equal(tip(vpn).herstel, "open-dns");
+});
+
+test("wat een verbetering opleverde: de band en de DNS-tijd, en anders geen oordeel", () => {
+  const voor = traag().meting;
+  const na = traag().meting;
+  assert.equal(watVeranderde("opnieuw-verbinden", voor, na, "x").hielp, false);
+  na.wifi!.band = "6 GHz";
+  assert.deepEqual(watVeranderde("opnieuw-verbinden", voor, na, "x"), {
+    tekst: "Je laptop zit nu op 6 GHz. Meet opnieuw om te zien wat het in snelheid scheelt.",
+    hielp: true,
+  });
+  na.wifi = null;
+  assert.deepEqual(watVeranderde("opnieuw-verbinden", voor, na, "x"), { tekst: "x", hielp: null }, "geen wifi-details");
+
+  voor.bereik!.dnsSysteemMs = 100;
+  na.bereik!.dnsSysteemMs = 95;
+  assert.equal(watVeranderde("dns-openbaar", voor, na, "x").hielp, false);
+  assert.match(watVeranderde("dns-openbaar", voor, na, "x").tekst, /geen winst/);
+  na.bereik!.dnsSysteemMs = 20;
+  assert.equal(watVeranderde("dns-openbaar", voor, na, "x").hielp, true);
+  assert.deepEqual(watVeranderde("dns-automatisch", voor, na, "x"), { tekst: "x", hielp: null });
 });

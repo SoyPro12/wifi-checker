@@ -4,6 +4,15 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 
+# Met de hand ingestelde DNS-servers staan in het register onder NameServer. Wat het netwerk opgeeft, staat ergens anders.
+function Test-DnsVast($id) {
+  foreach ($soort in 'Tcpip', 'Tcpip6') {
+    $sleutel = "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$soort\Parameters\Interfaces\$id"
+    try { if ([Microsoft.Win32.Registry]::GetValue($sleutel, 'NameServer', '')) { return $true } } catch { }
+  }
+  $false
+}
+
 $interfaces = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
     $_.Description -notmatch 'Wi-Fi Direct' -and "$($_.NetworkInterfaceType)" -ne 'Loopback'
   } | ForEach-Object {
@@ -17,6 +26,7 @@ $interfaces = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfac
       ipv6         = @($ip.UnicastAddresses | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetworkV6' } | ForEach-Object { "$($_.Address)" })
       gateways     = @($ip.GatewayAddresses | ForEach-Object { "$($_.Address)" })
       dns          = @($ip.DnsAddresses | ForEach-Object { "$_" })
+      dnsVast      = Test-DnsVast $_.Id
     }
   })
 

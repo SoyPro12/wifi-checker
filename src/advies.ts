@@ -1,7 +1,7 @@
 // Van meting naar advies. Pure functie, met de meetwaarde in elke uitleg.
 import { mediaan, verlies } from "./diagnose.ts";
 import { kiesVerbinding } from "./verbinding.ts";
-import type { Advies, Band, Netwerk, OptimaliseerMeting, Tip, WifiVerbinding } from "./types.ts";
+import type { Advies, Band, HerstelId, Meting, Netwerk, OptimaliseerMeting, Tip, WifiVerbinding } from "./types.ts";
 
 /** Van de verbindingssnelheid die Windows meldt, blijft in de praktijk ongeveer zoveel over. */
 const BRUIKBAAR = 0.6;
@@ -54,7 +54,7 @@ export function advies(o: OptimaliseerMeting): Advies {
         titel: `Stap over naar ${beste.band}`,
         waarom: `Je zit op 2,4 GHz. Je router zendt hetzelfde netwerk ook uit op ${beste.band}, en dat komt hier sterk genoeg binnen (${beste.rssi} dBm).`,
         stappen: [
-          "Verbind opnieuw. Vaak kiest je laptop dan zelf de snelste band.",
+          "Laat de app opnieuw verbinden. Vaak kiest je laptop dan zelf de snelste band.",
           `Blijft hij op 2,4 GHz, open dan Apparaatbeheer, kies je wifi-adapter en zet bij Geavanceerd de voorkeursband op ${beste.band}.`,
         ],
         herstel: "opnieuw-verbinden",
@@ -168,7 +168,8 @@ export function advies(o: OptimaliseerMeting): Advies {
         "Open je netwerk in de instellingen en kies bij 'DNS-servertoewijzing' voor Handmatig.",
         "Vul 1.1.1.1 en 8.8.8.8 in.",
       ],
-      herstel: "open-dns",
+      // Zijn de servers al met de hand ingesteld, dan heeft iemand ze bewust gekozen. Dan wijst de app alleen de weg.
+      herstel: drager && !vpn && drager.soort !== "mobiel" && !drager.dnsVast ? "dns-openbaar" : "open-dns",
     });
   }
 
@@ -223,4 +224,37 @@ function rem(
     titel: "Je wifi heeft nog ruimte over",
     uitleg: `Je wifi-verbinding kan ongeveer ${haalbaar} Mbps aan en je downloadt met ${gemeten} Mbps. De rem zit dus waarschijnlijk bij je internetlijn of abonnement.`,
   };
+}
+
+/**
+ * Wat een verbetering opleverde, uit een korte meting voor en na. Zonder snelheidstest, want die kost veel data.
+ * `hielp` is null als de metingen daar niets over zeggen.
+ */
+export function watVeranderde(
+  id: HerstelId,
+  voor: Meting,
+  na: Meting,
+  gedaan: string,
+): { tekst: string; hielp: boolean | null } {
+  if (id === "opnieuw-verbinden") {
+    const band = na.wifi?.band;
+    if (!band || voor.wifi?.band !== "2,4 GHz") return { tekst: gedaan, hielp: null };
+    return band === "2,4 GHz"
+      ? {
+          tekst:
+            "Je laptop koos opnieuw 2,4 GHz. Stel de voorkeursband in via Apparaatbeheer, zoals in de tweede stap staat.",
+          hielp: false,
+        }
+      : { tekst: `Je laptop zit nu op ${band}. Meet opnieuw om te zien wat het in snelheid scheelt.`, hielp: true };
+  }
+  if (id === "dns-openbaar") {
+    const toen = voor.bereik?.dnsSysteemMs;
+    const nu = na.bereik?.dnsSysteemMs;
+    if (!toen || !nu) return { tekst: gedaan, hielp: null };
+    const vergelijking = `Een website opzoeken duurt nu ${Math.round(nu)} ms. Daarvoor was dat ${Math.round(toen)} ms.`;
+    return nu < toen * 0.8
+      ? { tekst: vergelijking, hielp: true }
+      : { tekst: `${vergelijking} Dat is geen winst, dus zet het gerust terug.`, hielp: false };
+  }
+  return { tekst: gedaan, hielp: null };
 }

@@ -5,9 +5,9 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { setTimeout as wacht } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { meet, meetSnelheden } from "./meting/verzamel.ts";
+import { meet, meetDns, meetSnelheden } from "./meting/verzamel.ts";
 import { type Bron, maakServer, sluitAan } from "./server.ts";
-import { type MetingNaam, metingen, snel, traag } from "./voorbeelden.ts";
+import { gezond, type MetingNaam, metingen, snel, traag } from "./voorbeelden.ts";
 
 const { values: opties } = parseArgs({
   options: {
@@ -18,9 +18,24 @@ const { values: opties } = parseArgs({
   },
 });
 
-/** Speelt een verzonnen meting af. Herstelstappen doen dan niets. */
+/**
+ * Bij deze verzonnen storingen helpt een herstelstap: na zoveel opdrachten werkt de verbinding weer.
+ * Zo toont de demo ook een stap die vanzelf loopt en slaagt, en een die pas na een ja slaagt.
+ */
+const HERSTELD_NA: Partial<Record<MetingNaam, number>> = {
+  "niet-verbonden": 1, // vanzelf verbinden
+  "geen-ip": 2, // vanzelf: wifi verbreken en opnieuw verbinden
+  "dns-eigen": 2, // DNS-geheugen legen helpt niet, een andere DNS-server na een ja wel
+  "wifi-uit": 1, // na een ja
+  "adapter-uit": 1,
+  "dienst-gestopt": 1,
+  proxy: 1,
+};
+
+/** Speelt een verzonnen meting af. Herstelstappen doen dan niets op de laptop. */
 function voorbeeld(naam: string): Bron {
   const optimaliseer = naam === "traag" ? traag : snel;
+  let opdrachten = 0;
   if (naam !== "traag" && naam !== "snel" && !Object.hasOwn(metingen, naam)) {
     console.error(`Onbekend voorbeeld: ${naam}. Kies uit: traag, snel, ${Object.keys(metingen).join(", ")}.`);
     process.exit(1);
@@ -32,7 +47,9 @@ function voorbeeld(naam: string): Bron {
       await wacht(600);
       meld("verbinding");
       await wacht(1200);
-      return naam === "traag" || naam === "snel" ? optimaliseer().meting : metingen[naam as MetingNaam]();
+      if (naam === "traag" || naam === "snel") return optimaliseer().meting;
+      const hersteldNa = HERSTELD_NA[naam as MetingNaam];
+      return hersteldNa !== undefined && opdrachten >= hersteldNa ? gezond() : metingen[naam as MetingNaam]();
     },
     async meetSnelheden(meting, meld) {
       const o = { ...optimaliseer(), meting };
@@ -48,8 +65,11 @@ function voorbeeld(naam: string): Bron {
       return o;
     },
     async doe() {
+      opdrachten++;
       await wacht(400);
     },
+    // In de demo hoeft niemand op Windows te wachten.
+    wacht: (ms) => wacht(Math.min(ms, 1500)),
   };
 }
 
@@ -60,7 +80,7 @@ const sluitOver = (ms: number) => {
   if (!opties["geen-venster"]) sluiten = setTimeout(() => process.exit(0), ms);
 };
 const server = maakServer(
-  opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden },
+  opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden, meetDns },
   (vensters, onderweg) => {
     // Even wachten, want bij het vernieuwen van de pagina valt de verbinding ook kort weg.
     // Een venster dat onderweg is, krijgt even lang de tijd als het eerste.

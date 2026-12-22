@@ -3,10 +3,14 @@ import { el } from "./el.js";
 import { omgeving } from "./grafiek.js";
 
 /** @typedef {import("../src/types.ts").PingReeks} PingReeks */
-/** @typedef {{ id: string, knop: string, beheerder: boolean }} Knop */
+/** @typedef {{ id: string, knop: string, venster: boolean }} Knop */
 /** @typedef {{ id: string, naam: string, status: string, detail: string }} Schakel */
-/** @typedef {{ status: string, titel: string, uitleg: string, stappen: string[], herstel: Knop[], schakels: Schakel[], opmerkingen: { tekst: string, herstel: Knop[] }[] }} Uitkomst */
-/** @typedef {{ id: string, winst: "groot" | "klein", titel: string, waarom: string, stappen: string[], herstel: Knop[] }} Tip */
+/** @typedef {{ id: string, vraag: string, gevolgen: string[], antwoorden: { tekst: string, keuze?: number }[] }} Vraag */
+/** @typedef {{ id: string, knop: string, tekst: string, effect: "hielp" | "hielp-niet" | "mislukt" | "gedaan" }} Gedaan */
+/** @typedef {{ titel: string, status: string, schakels: Schakel[], bezig: string }} Poging */
+/** @typedef {{ status: string, titel: string, uitleg: string, stappen: string[], schakels: Schakel[], gevonden: string | null, gedaan: Gedaan[], vragen: Vraag[], knoppen: Knop[], opmerkingen: { tekst: string, knoppen: Knop[] }[] }} Uitkomst */
+/** @typedef {{ id: string, winst: "groot" | "klein", titel: string, waarom: string, stappen: string[], vraag: Vraag | null, knoppen: Knop[] }} Tip */
+/** @typedef {{ tekst: string, hielp: boolean | null, terug?: Knop }} Resultaat */
 /** @typedef {{ advies: { rem: { titel: string, uitleg: string }, tips: Tip[] }, snelheid: import("../src/types.ts").Snelheid, rust: PingReeks | null, scan: import("../src/types.ts").Scan }} Optimalisatie */
 
 /** @param {string} id */
@@ -96,36 +100,114 @@ function toonFout(tekst) {
   toonKop("stuk", "De meting lukte niet", tekst);
 }
 
-/** @param {Knop[]} knoppen @param {HTMLElement} melding */
-function herstelknoppen(knoppen, melding) {
+/** Leest de eerste regel van een kort antwoord. @param {string} id */
+async function openVenster(id) {
+  const antwoord = await fetch("/api/herstel", { method: "POST", body: JSON.stringify({ id }) });
+  const r = JSON.parse((await antwoord.text()).split("\n")[0] ?? "{}");
+  return r.melding ?? r.fout ?? "";
+}
+
+/**
+ * Knoppen voor wat de gebruiker zelf start. Een venster van Windows opent meteen. Een echte stap voert de app uit,
+ * waarna ze opnieuw meet. @param {Knop[]} knoppen @param {HTMLElement} melding
+ */
+function knoppenrij(knoppen, melding) {
   return el(
     "div",
     { class: "knoppen" },
     ...knoppen.map((k) => {
       const knop = el("button", { type: "button", class: "knop" }, k.knop);
-      if (k.beheerder) knop.append(el("small", {}, "Windows vraagt toestemming"));
       knop.addEventListener("click", async () => {
+        if (!k.venster) return voerUit(k.id);
         zetBezig(true);
-        melding.textContent = `${k.knop}: bezig…`;
-        let opnieuw = false;
         try {
-          const antwoord = await fetch("/api/herstel", { method: "POST", body: JSON.stringify({ id: k.id }) });
-          const r = await antwoord.json();
-          melding.textContent = r.tekst ?? r.fout;
-          opnieuw = r.opnieuwMeten === true;
-          if (opnieuw) {
-            melding.textContent += " De controle start zo opnieuw.";
-            await new Promise((klaar) => setTimeout(klaar, 4000));
-          }
+          melding.textContent = await openVenster(k.id);
         } catch {
           melding.textContent = "De app antwoordt niet. Start Wifi checker opnieuw.";
         }
         zetBezig(false);
-        if (opnieuw) kies("controle", true);
       });
       return knop;
     }),
   );
+}
+
+/** @param {any} r Eén regel van het antwoord op een controle of een herstelstap. */
+function opRegel(r) {
+  if (r.stap === "verbinding" && !beeld.querySelector(".poging")) beeld.replaceChildren(wachtendeKabel(1));
+  if (r.poging) toonPoging(r.poging);
+  if (r.uitkomst) toonUitkomst(r.uitkomst);
+  if (r.fout) toonFout(r.fout);
+}
+
+/** De gebruiker zei ja, of drukte zelf op de knop. @param {string} id @param {number} [keuze] */
+const voerUit = (id, keuze) =>
+  meet(async () => {
+    toonKop("rust", "De app is bezig", "Daarna meet ze opnieuw of het geholpen heeft.");
+    await vraag("/api/herstel", { id, keuze }, opRegel);
+  });
+
+/** Wat er gevonden is en wat de app nu doet. @param {Poging} p */
+function toonPoging(p) {
+  toonKop(p.status, p.titel, `${p.bezig} Daarna meet ze opnieuw.`);
+  const lijst = kabel(p.schakels);
+  lijst.classList.add("poging");
+  beeld.replaceChildren(lijst);
+}
+
+const OORDEEL = { hielp: "Dat hielp.", "hielp-niet": "Dat loste het niet op.", mislukt: "", gedaan: "" };
+
+/** @param {Uitkomst} u */
+function logboek(u) {
+  return el(
+    "section",
+    { class: "logboek" },
+    el("h2", {}, "Dit heeft de app gedaan"),
+    ...(u.gevonden ? [el("p", { class: "uitleg" }, `De controle vond eerst: ${u.gevonden}.`)] : []),
+    el(
+      "ol",
+      { class: "gedaan" },
+      ...u.gedaan.map((g) =>
+        el(
+          "li",
+          { "data-effect": g.effect },
+          g.tekst,
+          ...(OORDEEL[g.effect] ? [" ", el("strong", {}, OORDEEL[g.effect])] : []),
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * De app stelt een ingrijpende stap voor en wacht op het antwoord.
+ * @param {Vraag} v @param {(keuze?: number) => void} opJa @param {() => void} [opNee]
+ */
+function vraagkaart(v, opJa, opNee = () => {}) {
+  const kaart = el("article", { class: "vraag" }, el("h3", {}, v.vraag));
+  if (v.gevolgen.length) kaart.append(el("ul", { class: "gevolgen" }, ...v.gevolgen.map((g) => el("li", {}, g))));
+  const nee = el(
+    "button",
+    { type: "button", class: "knop" },
+    v.antwoorden.length > 1 ? "Geen van deze" : "Nee, niet doen",
+  );
+  nee.addEventListener("click", () => {
+    kaart.replaceChildren(el("p", { class: "uitleg" }, "Goed, de app doet dit niet."));
+    opNee();
+  });
+  kaart.append(
+    el(
+      "div",
+      { class: "knoppen" },
+      ...v.antwoorden.map((a) => {
+        const ja = el("button", { type: "button", class: "knop" }, a.tekst);
+        ja.addEventListener("click", () => opJa(a.keuze));
+        return ja;
+      }),
+      nee,
+    ),
+  );
+  return kaart;
 }
 
 /** @param {Uitkomst} u */
@@ -134,17 +216,35 @@ function toonUitkomst(u) {
   beeld.replaceChildren(kabel(u.schakels));
   start.textContent = "Controleer opnieuw";
   const melding = el("p", { class: "melding", role: "status" });
-  if (u.stappen.length) {
+  if (u.gedaan.length) inhoud.append(logboek(u));
+  if (u.vragen.length) {
     inhoud.append(
       el(
         "section",
         {},
-        el("h2", {}, "Wat je kunt doen"),
-        el("ol", { class: "stappen" }, ...u.stappen.map((s) => el("li", {}, s))),
-        herstelknoppen(u.herstel, melding),
+        el(
+          "h2",
+          {},
+          u.vragen.length > 1
+            ? "De app kan nog meer doen, als jij dat wil"
+            : "De app kan nog iets doen, als jij dat wil",
+        ),
+        ...u.vragen.map((v) => vraagkaart(v, (keuze) => voerUit(v.id, keuze))),
       ),
     );
-  } else {
+  }
+  if (u.stappen.length || u.knoppen.length) {
+    inhoud.append(
+      el(
+        "section",
+        // Naast een vraag van de app zijn dit de stille knoppen: de vraag is dan de eerste keuze.
+        { class: u.vragen.length ? "naast-vraag" : "" },
+        el("h2", {}, "Wat je zelf kunt doen"),
+        el("ol", { class: "stappen" }, ...u.stappen.map((s) => el("li", {}, s))),
+        knoppenrij(u.knoppen, melding),
+      ),
+    );
+  } else if (u.status !== "stuk") {
     const verder = el("button", { type: "button", class: "knop" }, "Meet de snelheid");
     verder.addEventListener("click", () => kies("sneller", true));
     inhoud.append(
@@ -159,7 +259,7 @@ function toonUitkomst(u) {
   }
   inhoud.append(melding);
   for (const o of u.opmerkingen) {
-    inhoud.append(el("section", { class: "opmerking" }, el("p", {}, o.tekst), herstelknoppen(o.herstel, melding)));
+    inhoud.append(el("section", { class: "opmerking" }, el("p", {}, o.tekst), knoppenrij(o.knoppen, melding)));
   }
 }
 
@@ -167,11 +267,7 @@ const controle = () =>
   meet(async () => {
     toonKop("rust", "Even kijken waar het misgaat", "Dit duurt meestal vijf tot tien seconden.");
     beeld.replaceChildren(wachtendeKabel(0));
-    await vraag("/api/controle", {}, (r) => {
-      if (r.stap === "verbinding") beeld.replaceChildren(wachtendeKabel(1));
-      if (r.uitkomst) toonUitkomst(r.uitkomst);
-      if (r.fout) toonFout(r.fout);
-    });
+    await vraag("/api/controle", {}, opRegel);
   });
 
 /** @param {PingReeks | null} p */
@@ -214,6 +310,56 @@ function vorige() {
   }
 }
 
+/**
+ * Een verbetering die de app zelf kan uitvoeren. Het advies blijft staan: de app meet daarna kort opnieuw,
+ * zonder snelheidstest, en zegt hier wat er veranderde. @param {Vraag} v
+ */
+function verbetervraag(v) {
+  const plek = el("div", { class: "verbeter" });
+  /** @param {string} id */
+  const doe = async (id) => {
+    zetBezig(true);
+    plek.replaceChildren(el("p", { class: "melding", role: "status" }, "De app is bezig…"));
+    /** @type {Uitkomst | undefined} */
+    let storing;
+    try {
+      await vraag("/api/herstel", { id }, (r) => {
+        if (r.poging)
+          plek.replaceChildren(
+            el("p", { class: "melding", role: "status" }, `${r.poging.bezig} Daarna meet ze opnieuw.`),
+          );
+        if (r.resultaat) toonResultaat(r.resultaat);
+        if (r.fout) plek.replaceChildren(el("p", { class: "melding", role: "status" }, r.fout));
+        if (r.uitkomst) storing = r.uitkomst;
+      });
+    } catch {
+      plek.replaceChildren(
+        el("p", { class: "melding", role: "status" }, "De app antwoordt niet. Start Wifi checker opnieuw."),
+      );
+    }
+    zetBezig(false);
+    // De stap liet de verbinding stuk achter. Dan gaat het scherm naar de controle, met de storing en wat de app deed.
+    if (storing) {
+      kies("controle");
+      toonUitkomst(storing);
+    }
+  };
+  /** @param {Resultaat} r */
+  const toonResultaat = (r) => {
+    const tekst = el("p", { class: "melding", role: "status" }, r.tekst);
+    if (r.hielp !== null) tekst.prepend(el("strong", {}, r.hielp ? "Dat hielp. " : "Dat hielp niet. "));
+    plek.replaceChildren(tekst);
+    if (r.terug) {
+      const { id, knop } = r.terug;
+      const terug = el("button", { type: "button", class: "knop" }, knop);
+      terug.addEventListener("click", () => doe(id));
+      plek.append(el("div", { class: "knoppen" }, terug));
+    }
+  };
+  plek.append(vraagkaart(v, () => doe(v.id)));
+  return plek;
+}
+
 /** @param {Optimalisatie} r */
 function toonAdvies({ advies, snelheid, rust, scan }) {
   toonKop("rust", advies.rem.titel, advies.rem.uitleg);
@@ -253,7 +399,8 @@ function toonAdvies({ advies, snelheid, rust, scan }) {
               el("p", { class: "winst" }, t.winst === "groot" ? "Kan veel schelen" : "Kleine verbetering"),
               el("p", { class: "waarom" }, t.waarom),
               el("ol", { class: "stappen" }, ...t.stappen.map((s) => el("li", {}, s))),
-              ...(t.herstel.length ? [herstelknoppen(t.herstel, melding)] : []),
+              ...(t.vraag ? [verbetervraag(t.vraag)] : []),
+              ...(t.knoppen.length ? [knoppenrij(t.knoppen, melding)] : []),
             ),
           )
         : [
@@ -274,8 +421,8 @@ function toonAdvies({ advies, snelheid, rust, scan }) {
         ? "Windows laat deze app geen netwerken in de buurt zoeken. Zet locatie aan voor bureaublad-apps en meet opnieuw. Dan krijg je ook advies over kanalen."
         : "Er zijn geen netwerken in de buurt gevonden, dus er is geen advies over kanalen.";
     const knop =
-      scan.status === "geweigerd" ? [{ id: "open-locatie", knop: "Locatie-instellingen", beheerder: false }] : [];
-    inhoud.append(el("section", { class: "opmerking" }, el("p", {}, reden), herstelknoppen(knop, melding)));
+      scan.status === "geweigerd" ? [{ id: "open-locatie", knop: "Locatie-instellingen", venster: true }] : [];
+    inhoud.append(el("section", { class: "opmerking" }, el("p", {}, reden), knoppenrij(knop, melding)));
   }
 }
 

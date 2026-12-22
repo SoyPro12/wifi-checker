@@ -71,3 +71,66 @@ test("met twee wifi-adapters gaat de stap over de adapter die verbonden is", asy
   await herstel("adapter-herstarten", m, doe);
   assert.match(binnenste(gedaan[0]!), /-Name 'Wi-Fi' /);
 });
+
+test("een andere DNS-server: op de adapter die het verkeer draagt, met beheerdersrechten", async () => {
+  const m = metingen["dns-eigen"]();
+  const { gedaan, doe } = opnemen();
+  assert.equal((await herstel("dns-openbaar", m, doe)).gelukt, true);
+  assert.match(ontcijfer(gedaan[0]!), /-Verb RunAs/);
+  assert.equal(
+    binnenste(gedaan[0]!),
+    "$ErrorActionPreference='Stop';Set-DnsClientServerAddress -InterfaceAlias 'Wi-Fi' -ServerAddresses '1.1.1.1','8.8.8.8';Clear-DnsClientCache",
+  );
+  // Met werkend IPv6 ook de IPv6-servers, anders blijft Windows de dode server daar proberen.
+  m.windows.interfaces[0]!.ipv6 = true;
+  await herstel("dns-openbaar", m, doe);
+  assert.match(binnenste(gedaan[1]!), /'8\.8\.8\.8','2606:4700:4700::1111','2001:4860:4860::8888';/);
+  await herstel("dns-automatisch", m, doe);
+  assert.match(binnenste(gedaan[2]!), /-InterfaceAlias 'Wi-Fi' -ResetServerAddresses;/);
+});
+
+test("met een vpn of mobiel internet blijft de app van de DNS-servers af", async () => {
+  const { gedaan, doe } = opnemen();
+  for (const naam of ["vpn", "mobiel-weg"] as const) {
+    for (const id of ["dns-openbaar", "dns-automatisch"] as const) {
+      assert.equal((await herstel(id, metingen[naam](), doe)).gelukt, false, `${naam}: ${id}`);
+    }
+  }
+  assert.equal(gedaan.length, 0);
+});
+
+test("de proxy uitzetten bewaart het adres, zodat aanzetten hem terugbrengt", async () => {
+  const { gedaan, doe } = opnemen();
+  await herstel("proxy-uitzetten", metingen.proxy(), doe);
+  await herstel("proxy-aanzetten", gezond(), doe);
+  assert.match(ontcijfer(gedaan[0]!), /Set-ItemProperty -Path 'HKCU:.*Internet Settings' -Name ProxyEnable -Value 0$/);
+  assert.match(ontcijfer(gedaan[1]!), /-Name ProxyEnable -Value 1$/);
+  assert.ok(
+    !gedaan.some((o) => /ProxyServer|RunAs/.test(ontcijfer(o))),
+    "het adres zelf blijft staan, zonder beheerdersrechten",
+  );
+  assert.equal(
+    (await herstel("proxy-uitzetten", gezond(), doe)).gelukt,
+    false,
+    "zonder proxy valt er niets uit te zetten",
+  );
+});
+
+test("wifi aanzetten kan alleen als wifi uit staat, en start het eigen script", async () => {
+  const { gedaan, doe } = opnemen();
+  assert.equal((await herstel("wifi-aanzetten", gezond(), doe)).gelukt, false);
+  const m = metingen["wifi-uit"]();
+  m.windows.radio = "geblokkeerd";
+  assert.equal((await herstel("wifi-aanzetten", m, doe)).gelukt, false);
+  assert.equal((await herstel("wifi-aanzetten", metingen["wifi-uit"](), doe)).gelukt, true);
+  assert.equal(gedaan.length, 1);
+  assert.match(gedaan[0]!.args.at(-1)!, /radio\.ps1$/);
+});
+
+test("elke stap die iets terugzet, bestaat en is zelf geen venster", () => {
+  for (const [id, stap] of Object.entries(HERSTEL)) {
+    if (!stap.terug) continue;
+    assert.ok(stap.blijvend, `${id}: alleen een blijvende instelling heeft een weg terug nodig`);
+    assert.ok(!HERSTEL[stap.terug].venster, id);
+  }
+});

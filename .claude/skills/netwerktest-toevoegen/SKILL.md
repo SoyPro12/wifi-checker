@@ -16,7 +16,7 @@ De app scheidt meten van concluderen. `src/meting/` leest uit, `src/diagnose.ts`
    - Gebruik alleen verzonnen namen en adressen: `Voorbeeldnetwerk`, `Buren A`, `192.0.2.x`, `00:00:5E:00:53:xx`.
 3. **Breid de meting uit**, als dat nodig is (zie hieronder).
 4. **Schrijf de conclusie.** De eerste stukke schakel wint, dus de plaats in `diagnose()` telt. Bewijs dat verkeer werkt, gaat altijd voor op een test die niets terugkreeg: een router die ping weigert is niet stuk.
-5. **Herstelknop nodig?** Voeg hem toe aan `HERSTEL` in `src/herstel.ts` en aan `HerstelId`. Namen komen uit de meting op de server, nooit van de pagina.
+5. **Herstelstap nodig?** Voeg hem toe aan `HERSTEL` in `src/herstel.ts` en aan `HerstelId`, met de kenmerken die kloppen: `beheerder`, `verbreekt`, `blijvend` (met `terug`) of `venster`. Daaruit leidt `src/plan.ts` af of de app de stap vanzelf doet of eerst vraagt. Een stap zonder kenmerken loopt vanzelf, dus leg een nieuwe vanzelf-stap eerst aan Jonas voor. Namen komen uit de meting op de server, nooit van de pagina.
 6. **Werk de tabel** in `docs/specs/app.md` bij.
 7. **Controleer**: `npm test`, `npm run test:scherm`, `npm run controle`. Bekijk het scherm met `node src/start.ts --voorbeeld <oorzaak>` en doe één echte controle op de laptop.
 

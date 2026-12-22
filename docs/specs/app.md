@@ -1,18 +1,20 @@
-# Spec: Wifi checker, versie 1
+# Spec: Wifi checker, versie 1.2
 
 ## Doel
 
 Een app voor een Windows-laptop met twee functies:
 
-- **Controle**: zoekt uit waar de verbinding stukgaat, legt het uit in gewone taal en biedt herstelstappen aan. Werkt zonder internet.
-- **Sneller maken**: meet een verbinding die werkt en geeft advies met de meetwaarden erbij.
+- **Controle**: zoekt uit waar de verbinding stukgaat, legt het uit in gewone taal en lost zelf op wat veilig kan. Werkt zonder internet.
+- **Sneller maken**: meet een verbinding die werkt, geeft advies met de meetwaarden erbij en voert na een ja uit wat de laptop zelf kan.
+
+Veilige stappen doet de app vanzelf. Voor ingrijpende stappen stelt ze eerst een vraag. Zie [Zelf oplossen](#zelf-oplossen).
 
 De gebruiker is iemand met wifiproblemen, geen netwerkbeheerder.
 
 ## Aannames
 
 - Windows 11. De geïnstalleerde app brengt Node zelf mee; wie vanuit de code start, heeft Node 24 of nieuwer nodig. Andere systemen vallen buiten versie 1.
-- De app draait met gewone rechten. Alleen herstelstappen die het nodig hebben, vragen beheerdersrechten via het Windows-venster daarvoor.
+- De app draait met gewone rechten. Alleen herstelstappen die het nodig hebben, vragen beheerdersrechten via het Windows-venster daarvoor, en pas nadat de gebruiker in de app ja zei.
 - Windows mag in elke taal staan. De app leest daarom waarden en geen Engelse zinnen.
 
 ## Stack
@@ -45,7 +47,10 @@ src/meting/           leest Windows en het netwerk uit, trekt geen conclusies
 src/verbinding.ts     welke adapter draagt het verkeer
 src/diagnose.ts       meting -> oorzaak en oplossing (pure functie)
 src/advies.ts         meting -> advies (pure functie)
-src/herstel.ts        de herstelstappen, een vaste lijst
+src/herstel.ts        de herstelstappen, een vaste lijst met per stap wat hij raakt
+src/plan.ts           uitkomst -> wat mag vanzelf, wat vraagt de app, wat doe je zelf (pure functie)
+src/oplossen.ts       voert de vanzelf-stappen uit en meet na elke stap opnieuw
+src/radio.ps1         zet wifi aan
 src/voorbeelden.ts    verzonnen metingen voor de tests en de demo
 web/                  het scherm
 ```
@@ -56,7 +61,7 @@ Vijf schakels, in volgorde: laptop, wifi, router, internet, websites. De eerste 
 
 | Schakel  | Mogelijke oorzaken                                                                                    |
 | -------- | ----------------------------------------------------------------------------------------------------- |
-| Laptop   | geen wifi-adapter, adapter uitgeschakeld, wifi-dienst gestopt, wifi of vliegtuigstand                 |
+| Laptop   | geen wifi-adapter, adapter uitgeschakeld, wifi-dienst gestopt, wifi uit of vliegtuigstand             |
 | Wifi     | niet verbonden (met of zonder bekend netwerk in de buurt)                                             |
 | Router   | geen IP-adres gekregen, geen router bekend, router antwoordt niet (met apart geval: te zwak signaal)  |
 | Internet | aanmeldpagina, vpn, mobiel internet weg, storing achter de router                                     |
@@ -66,9 +71,59 @@ Werkt alles, maar vallen er pakketjes weg, dan meldt de app een onstabiele verbi
 
 De controle gaat over de verbinding die het verkeer draagt (`src/verbinding.ts`): wifi, kabel of mobiel internet, ook met twee wifi-adapters of een vpn eroverheen. Op een netwerk met een verplichte proxy telt wat er via de proxy binnenkomt. Een proxyscript kan de app niet nagaan, en dat zegt ze er dan bij.
 
-## Herstelstappen
+## Zelf oplossen
 
-Een vaste lijst: opnieuw verbinden, met een bekend netwerk verbinden, DNS-geheugen legen, adapter inschakelen, adapter herstarten, wifi-dienst starten, en de juiste Windows-instellingen openen. Ze starten alleen als de gebruiker op de knop drukt. De pagina stuurt alleen de naam van de stap; de netwerk- en adapternaam komen uit de laatste meting op de server.
+Na elke controle maakt de app een plan (`src/plan.ts`) en voert ze het veilige deel zelf uit (`src/oplossen.ts`). De server beslist wat vanzelf mag, niet de pagina.
+
+### De grens
+
+Een stap gaat **vanzelf** als alles hieronder klopt. Anders **vraagt** de app het eerst.
+
+| Vanzelf als de stap…                               | Anders eerst vragen, omdat…                               |
+| -------------------------------------------------- | --------------------------------------------------------- |
+| geen beheerdersrechten nodig heeft                 | Windows dan iets op systeemniveau verandert               |
+| geen instelling verandert die blijft staan         | de gebruiker die instelling bewust zo gezet kan hebben    |
+| geen verbinding verbreekt die nog verkeer doorlaat | een download, gesprek of ander toestel in huis dan hapert |
+| niet met een open netwerk verbindt                 | verkeer op een netwerk zonder wachtwoord mee te lezen is  |
+| geen keuze van de gebruiker nodig heeft            | de app niet kan weten welk netwerk bedoeld is             |
+| niet veel data gebruikt                            | dat op een verbinding met datalimiet geld kan kosten      |
+
+Vensters van Windows opent de app nooit vanzelf. Die blijven knoppen onder "Wat je zelf kunt doen". De app verwijdert geen opgeslagen netwerken en past niets aan op de router.
+
+### De stappen
+
+| Stap                                           | Raakt                                   | Vanzelf of vragen                                                                     |
+| ---------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------- |
+| DNS-geheugen legen                             | niets wat blijft                        | vanzelf                                                                               |
+| Verbinden met een bekend netwerk               | er is geen verbinding                   | vanzelf bij één beveiligd bekend netwerk; vragen bij meerdere of bij een open netwerk |
+| Opnieuw verbinden                              | de wifi valt enkele seconden weg        | vanzelf als er niets meer door de verbinding komt; anders vragen                      |
+| Wifi aanzetten                                 | instelling                              | vragen                                                                                |
+| Wifi-adapter inschakelen                       | beheerdersrechten                       | vragen                                                                                |
+| Wifi-adapter herstarten                        | beheerdersrechten, de wifi valt weg     | vragen                                                                                |
+| Wifi-dienst starten                            | beheerdersrechten                       | vragen                                                                                |
+| Openbare DNS-servers instellen                 | beheerdersrechten, blijvende instelling | vragen                                                                                |
+| DNS terug op automatisch                       | beheerdersrechten, blijvende instelling | vragen                                                                                |
+| Proxy uitzetten of weer aanzetten              | blijvende instelling                    | vragen                                                                                |
+| Snelheidstest op een verbinding met datalimiet | veel data                               | vragen                                                                                |
+
+"Er komt niets meer door de verbinding" betekent: de laptop kreeg geen adres, of de router antwoordt niet en er is geen enkel teken van verkeer. Heeft de laptop wel een adres maar geen router, dan kan verkeer binnenshuis nog werken en vraagt de app het.
+
+### Het verloop
+
+1. De controle meet en stelt de oorzaak vast.
+2. Is er een vanzelf-stap, dan toont het scherm wat er gevonden is en wat de app doet, voert de server de stap uit en meet hij opnieuw. Na een stap die verbinding maakt, wacht de app en meet ze zo nodig een tweede keer, want Windows heeft daar enkele seconden voor nodig.
+3. Een stap **hielp** als de breuk daarna verder in de keten zit of weg is. Dat staat per stap in "Dit heeft de app gedaan".
+4. De app gaat door met de volgende vanzelf-stap voor de nieuwe oorzaak. Elke stap loopt hoogstens één keer, met een maximum van vier stappen per controle.
+5. Wat overblijft, stelt de app als vraag, met de gevolgen erbij en de knoppen "Ja, doe maar" en "Nee, niet doen". Na een ja voert ze de stap uit, meet ze opnieuw en gaat ze verder vanaf punt 2.
+6. Een stap die een instelling verandert, krijgt in het logboek een knop om hem terug te zetten.
+
+Hielp een vanzelf-stap niet, dan herhaalt "Controleer opnieuw" hem niet zolang de oorzaak dezelfde is. Hij staat dan als knop bij "Wat je zelf kunt doen". Zo duurt een nieuwe controle na het herstarten van de router niet langer dan nodig.
+
+De pagina stuurt alleen de naam van de stap, en bij een keuze het volgnummer van het netwerk. Namen van netwerken en adapters komen uit de laatste meting op de server. De server voert alleen stappen uit die de laatste uitkomst aanbood.
+
+### Bij Sneller maken
+
+Wat de laptop zelf kan doen om sneller te worden, is altijd ingrijpend: opnieuw verbinden om op 5 of 6 GHz te komen verbreekt een werkende verbinding, en een snellere DNS-server is een blijvende instelling. De app stelt die stappen dus als vraag bij de tip. Na een ja meet ze kort opnieuw, zonder snelheidstest, en zegt ze wat er veranderde: de band, of de tijd om een website op te zoeken. De snelheidstest herhaalt de app niet vanzelf, omdat die veel data gebruikt. Advies over de router blijft advies.
 
 ## Sneller maken
 
@@ -88,7 +143,9 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - Diagnose en advies: per oorzaak een nagebootste meting.
 - Uitlezen: nagebootste `netsh`-uitvoer in het Engels, Frans en Nederlands, en geweigerde locatietoegang.
 - Netwerktests: tegen lokale servers en onbereikbare documentatie-adressen, zodat ze geen internet nodig hebben.
-- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook. Een tweede start herkent de app die al draait.
+- Plan: per stap of hij vanzelf mag of gevraagd wordt, voor elke nagebootste oorzaak. Geen stap met beheerdersrechten of een blijvende instelling staat ooit bij vanzelf.
+- Oplossen: de lus met nagebootste metingen: een stap die helpt, een die niet helpt, een die mislukt, en het maximum.
+- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook, en stappen die de laatste uitkomst niet aanbood. Een tweede start herkent de app die al draait.
 - Installatie: wat er in het installatiebestand gaat. Het installeren zelf test GitHub bij elke push.
 - Scherm: Playwright in Edge, met een controle dat de pagina niets buiten `127.0.0.1` opvraagt.
 
@@ -98,15 +155,20 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - [x] De controle is zonder internet binnen 15 seconden klaar (gemeten: 5,4 seconden met onbereikbare testadressen, nog niet met een echte storing).
 - [x] De app draait op Jonas' laptop en geeft daar een kloppende uitkomst.
 - [x] De pagina werkt zonder internet.
+- [x] Veilige stappen lopen vanzelf, met de uitkomst van elke stap op het scherm (nagebootst).
+- [x] Elke ingrijpende stap komt als vraag met de gevolgen erbij, en loopt pas na een ja (nagebootst).
+- [ ] De stappen die de wifi verbreken, beheerdersrechten vragen of een instelling veranderen, zijn op een echte laptop geprobeerd.
 
 ## Later
 
 - Metingen bewaren en vergelijken over langere tijd (wanneer valt het weg?).
 - Een rapport om naar de provider te sturen, zonder netwerknamen.
 - Instellingen van de router zelf uitlezen of aanpassen.
+- Op de achtergrond blijven controleren en melden als de verbinding wegvalt.
+- De klok gelijkzetten en de voorkeursband van de adapter instellen.
 
 ## Grenzen
 
 - **Altijd**: tests draaien voor een commit, verzonnen waarden in tests en voorbeelden.
-- **Eerst vragen**: een pakket dat tijdens het draaien nodig is, een extra server buiten de laptop, gegevens bewaren of delen.
-- **Nooit**: herstelstappen uitvoeren zonder klik, echte netwerknamen of adressen in de repo.
+- **Eerst vragen**: een pakket dat tijdens het draaien nodig is, een extra server buiten de laptop, gegevens bewaren of delen, een nieuwe stap die de app vanzelf mag doen.
+- **Nooit**: een ingrijpende stap uitvoeren zonder ja van de gebruiker, een opgeslagen netwerk verwijderen, echte netwerknamen of adressen in de repo.

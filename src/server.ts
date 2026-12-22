@@ -5,16 +5,23 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { advies } from "./advies.ts";
+import { setTimeout as slaap } from "node:timers/promises";
+import { advies, watVeranderde } from "./advies.ts";
 import { diagnose } from "./diagnose.ts";
 import { HERSTEL, herstel, isHerstelId, type Uitvoerder, uitvoerder } from "./herstel.ts";
 import type { Voortgang } from "./meting/verzamel.ts";
-import type { HerstelId, Meting, OptimaliseerMeting } from "./types.ts";
+import { type Gedaan, type Gevraagd, losOp, type Omgeving, type Stand } from "./oplossen.ts";
+import { maakPlan, vraagVoor } from "./plan.ts";
+import type { HerstelId, Meting, OptimaliseerMeting, Uitkomst } from "./types.ts";
 
 export interface Bron {
   meet(opVoortgang: Voortgang): Promise<Meting>;
   meetSnelheden(meting: Meting, opVoortgang: Voortgang): Promise<OptimaliseerMeting>;
+  /** De tijd van de DNS-server, los gemeten. Zonder deze functie telt de tijd uit de gewone meting. */
+  meetDns?(meting: Meting): Promise<number | null>;
   doe?: Uitvoerder;
+  /** Wachten tot Windows klaar is met een stap. De tests slaan dat over. */
+  wacht?(ms: number): Promise<void>;
   /** De naam van de verzonnen meting, als dit de demo is. */
   voorbeeld?: string;
 }
@@ -49,26 +56,83 @@ const KOPPEN = {
   "Cache-Control": "no-store",
 };
 
-const knoppen = (ids: HerstelId[]) =>
-  ids.map((id) => ({ id, knop: HERSTEL[id].knop, beheerder: !!HERSTEL[id].beheerder }));
+/** `venster`: de knop opent alleen een venster van Windows, dus het scherm hoeft daarna niet opnieuw te meten. */
+const knoppen = (ids: Iterable<HerstelId>) =>
+  [...ids].map((id) => ({ id, knop: HERSTEL[id].knop, venster: !!HERSTEL[id].venster }));
 
-/** De uitkomst zoals het scherm hem nodig heeft: met de tekst van de knoppen erbij. */
-function alsScherm(meting: Meting) {
-  const u = diagnose(meting);
-  return {
-    ...u,
-    herstel: knoppen(u.herstel),
-    opmerkingen: u.opmerkingen.map((o) => ({ tekst: o.tekst, herstel: knoppen(o.herstel ? [o.herstel] : []) })),
-  };
+/**
+ * Eén storing, van de eerste vaststelling tot ze weg is of verandert. Zolang de oorzaak dezelfde blijft,
+ * herhaalt de app geen stappen uit zichzelf en blijft het logboek staan.
+ */
+interface Probleem {
+  oorzaak: string;
+  /** De titel van de eerste vaststelling. */
+  gevonden: string;
+  geprobeerd: Set<HerstelId>;
+  gedaan: Gedaan[];
 }
+const nieuwProbleem = (u: Uitkomst): Probleem => ({
+  oorzaak: u.oorzaak,
+  gevonden: u.titel,
+  geprobeerd: new Set(),
+  gedaan: [],
+});
 
 /** `onderweg`: een tweede start heeft gemeld dat er een venster bijkomt. */
 type OpVensters = (aantal: number, onderweg?: boolean) => void;
 
 export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) {
+  /** De laatste meting. De namen voor een herstelstap komen hieruit, nooit van de pagina. */
   let laatste: Meting | null = null;
+  /** De meting waar het advies van 'Sneller maken' op steunt. null zolang het scherm een controle toont. */
+  let gemeten: Meting | null = null;
+  let probleem: Probleem | null = null;
+  /** Alleen deze stappen voert de server uit: wat het scherm nu als vraag of knop toont. */
+  let aangeboden = new Set<HerstelId>();
+  /** Instellingen die de app veranderde, met de stap die ze terugzet. Blijft staan tot de app sluit. */
+  const terugTeZetten = new Map<HerstelId, string>();
   let bezig = false;
   let vensters = 0;
+  const doe = bron.doe ?? uitvoerder;
+
+  /** Houdt bij wat de app veranderde en wat ze daarvan weer ongedaan maakte. */
+  function onthoud(gedaan: Gedaan[]) {
+    for (const g of gedaan) {
+      if (g.effect === "mislukt") continue;
+      // Is dit zelf de stap die iets terugzet, dan valt er daarna niets meer terug te zetten.
+      terugTeZetten.delete(g.id);
+      if (g.terug) terugTeZetten.set(g.terug, g.tekst);
+    }
+  }
+
+  /** De uitkomst zoals het scherm hem nodig heeft: met het plan, het logboek en de tekst van de knoppen. */
+  function alsScherm({ meting, uitkomst: u }: Stand, p: Probleem) {
+    const plan = maakPlan(u, meting, p.geprobeerd);
+    const opmerkingen = u.opmerkingen.map((o) => ({ tekst: o.tekst, knoppen: knoppen(o.herstel ? [o.herstel] : []) }));
+    for (const [terug, tekst] of terugTeZetten) {
+      if (!u.opmerkingen.some((o) => o.herstel === terug)) opmerkingen.push({ tekst, knoppen: knoppen([terug]) });
+    }
+    const lijst = [...plan.opnieuw, ...plan.zelf];
+    aangeboden = new Set([
+      ...plan.vragen.map((v) => v.id),
+      ...lijst,
+      ...opmerkingen.flatMap((o) => o.knoppen.map((k) => k.id)),
+    ]);
+    const opgelost = u.status === "goed" && p.gedaan.some((g) => g.effect === "hielp");
+    return {
+      oorzaak: u.oorzaak,
+      status: u.status,
+      titel: opgelost ? "Je verbinding werkt weer" : u.titel,
+      uitleg: opgelost ? "De app heeft de storing opgelost. Hieronder staat wat ze gedaan heeft." : u.uitleg,
+      stappen: u.stappen,
+      schakels: u.schakels,
+      gevonden: p.gedaan.length && p.gevonden !== u.titel ? p.gevonden : null,
+      gedaan: p.gedaan,
+      vragen: plan.vragen,
+      knoppen: knoppen(lijst),
+      opmerkingen,
+    };
+  }
 
   const server = http.createServer(async (verzoek, antwoord) => {
     for (const [kop, waarde] of Object.entries(KOPPEN)) antwoord.setHeader(kop, waarde);
@@ -114,36 +178,114 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
     if (bezig) return weiger(409, "Er loopt al een meting.");
     bezig = true;
     try {
+      let stap: { id: HerstelId; keuze?: number } | null = null;
       if (pad === "/api/herstel") {
-        if (!isHerstelId(invoer.id) || !laatste) return weiger(400, "Onbekende stap.");
-        const uitkomst = await herstel(invoer.id, laatste, bron.doe ?? uitvoerder);
-        const opnieuwMeten = uitkomst.gelukt && !!HERSTEL[invoer.id].opnieuwMeten;
-        antwoord.setHeader("Content-Type", "application/json");
-        return void antwoord.end(JSON.stringify({ ...uitkomst, opnieuwMeten }));
-      }
-      if (pad !== "/api/controle" && pad !== "/api/sneller") return weiger(404, "Niet gevonden.");
+        const { id, keuze } = invoer;
+        const geldig = keuze === undefined || (Number.isInteger(keuze) && (keuze as number) >= 0);
+        if (!isHerstelId(id) || !laatste || !aangeboden.has(id) || !geldig) return weiger(400, "Onbekende stap.");
+        stap = { id, ...(keuze === undefined ? {} : { keuze: keuze as number }) };
+        if (HERSTEL[id].venster) {
+          const { tekst } = await herstel(id, laatste, doe);
+          antwoord.setHeader("Content-Type", "application/x-ndjson");
+          return void antwoord.end(`${JSON.stringify({ melding: tekst })}\n`);
+        }
+      } else if (pad !== "/api/controle" && pad !== "/api/sneller") return weiger(404, "Niet gevonden.");
 
       // Eén JSON-object per regel, zodat het scherm de voortgang kan tonen.
       antwoord.writeHead(200, { "Content-Type": "application/x-ndjson" });
       const stuur = (x: unknown) => void antwoord.write(`${JSON.stringify(x)}\n`);
-      const voortgang: Voortgang = (stap, mbps) => stuur({ stap, mbps });
+      const voortgang: Voortgang = (naam, mbps) => stuur({ stap: naam, mbps });
+      const omgeving = (p: Probleem): Omgeving => ({
+        meet: () => bron.meet(voortgang),
+        doe,
+        wacht: bron.wacht ?? ((ms) => slaap(ms)),
+        meld: (poging) => stuur({ poging }),
+        geprobeerd: p.geprobeerd,
+      });
+      /** Voert uit wat vanzelf mag, of eerst de stap waar de gebruiker ja op zei, en toont dan de uitkomst. */
+      const losOpEnToon = async (begin: Stand, p: Probleem, eerst?: Gevraagd) => {
+        const na = await losOp(begin, omgeving(p), eerst);
+        p.gedaan.push(...na.gedaan);
+        p.oorzaak = na.uitkomst.oorzaak;
+        onthoud(na.gedaan);
+        laatste = na.meting;
+        gemeten = null;
+        stuur({ uitkomst: alsScherm(na, p) });
+      };
+
       try {
-        const meting = (laatste = await bron.meet(voortgang));
-        const uitkomst = alsScherm(meting);
-        if (pad === "/api/controle" || uitkomst.status === "stuk") {
-          stuur({ uitkomst });
-        } else if (meting.windows.datalimiet && invoer.ookMetDatalimiet !== true) {
-          stuur({ datalimiet: true });
+        if (stap && gemeten) {
+          // Een verbetering bij 'Sneller maken'. De verbinding werkt, dus de app zegt alleen wat er veranderde.
+          const voor = gemeten;
+          const p = nieuwProbleem(diagnose(voor));
+          const na = await losOp({ meting: voor, uitkomst: diagnose(voor) }, omgeving(p), { ...stap, oordeel: false });
+          onthoud(na.gedaan);
+          laatste = na.meting;
+          const [gedaan] = na.gedaan;
+          if (na.uitkomst.status === "stuk") {
+            // De stap liet de verbinding stuk achter. Dan volgt de gewone controle, die zelf weer oplost wat kan.
+            probleem = p;
+            p.gevonden = na.uitkomst.titel;
+            p.gedaan.push(...na.gedaan);
+            await losOpEnToon(na, p);
+          } else if (gedaan && gedaan.effect !== "mislukt") {
+            if (na.meting.bereik && stap.id.startsWith("dns-") && bron.meetDns) {
+              na.meting.bereik.dnsSysteemMs = await bron.meetDns(na.meting);
+            }
+            // Wie terugzet, vergelijkt met de stand van net ervoor.
+            gemeten = na.meting;
+            const terug = gedaan.terug ? knoppen([gedaan.terug])[0] : undefined;
+            if (terug) aangeboden.add(terug.id);
+            stuur({ resultaat: { ...watVeranderde(stap.id, voor, na.meting, gedaan.tekst), terug } });
+          } else {
+            stuur({ resultaat: { tekst: gedaan?.tekst ?? "Dat lukte niet.", hielp: false } });
+          }
+        } else if (stap) {
+          if (!laatste) throw new Error("geen meting");
+          const begin: Stand = { meting: laatste, uitkomst: diagnose(laatste) };
+          const p = (probleem ??= nieuwProbleem(begin.uitkomst));
+          // Alleen een stap uit het plan moet iets oplossen. Terugzetten of een knop bij een opmerking niet.
+          const plan = maakPlan(begin.uitkomst, begin.meting, p.geprobeerd);
+          const oordeel = plan.vragen.some((v) => v.id === stap.id) || plan.opnieuw.includes(stap.id);
+          await losOpEnToon(begin, p, { ...stap, oordeel });
         } else {
-          const o = await bron.meetSnelheden(meting, voortgang);
-          const a = advies(o);
-          stuur({
-            advies: { ...a, tips: a.tips.map((t) => ({ ...t, herstel: knoppen(t.herstel ? [t.herstel] : []) })) },
-            snelheid: o.snelheid,
-            rust: o.meting.internetPing,
-            wifi: o.meting.wifi,
-            scan: o.scan,
-          });
+          gemeten = null;
+          aangeboden = new Set();
+          const meting = (laatste = await bron.meet(voortgang));
+          const begin: Stand = { meting, uitkomst: diagnose(meting) };
+          // Dezelfde storing als bij de vorige controle? Dan herhaalt de app niet wat toen niet hielp.
+          if (begin.uitkomst.status === "goed" || begin.uitkomst.oorzaak !== probleem?.oorzaak) {
+            probleem = nieuwProbleem(begin.uitkomst);
+          }
+          if (pad === "/api/controle" || begin.uitkomst.status === "stuk") {
+            await losOpEnToon(begin, probleem);
+          } else if (meting.windows.datalimiet && invoer.ookMetDatalimiet !== true) {
+            stuur({ datalimiet: true });
+          } else {
+            const o = await bron.meetSnelheden(meting, voortgang);
+            const a = advies(o);
+            gemeten = o.meting;
+            const tips = a.tips.map(({ herstel: id, ...tip }) => {
+              const kan = id !== undefined && !!HERSTEL[id].opdrachten(o.meting);
+              return {
+                ...tip,
+                // Wat de laptop zelf kan doen om sneller te worden, is altijd ingrijpend. De app vraagt het dus.
+                vraag: kan && !HERSTEL[id].venster ? vraagVoor(id, o.meting) : null,
+                knoppen: knoppen(kan && HERSTEL[id].venster ? [id] : []),
+              };
+            });
+            aangeboden = new Set(
+              tips.flatMap((tip) => [...(tip.vraag ? [tip.vraag.id] : []), ...tip.knoppen.map((k) => k.id)]),
+            );
+            if (o.scan.status === "geweigerd") aangeboden.add("open-locatie");
+            stuur({
+              advies: { ...a, tips },
+              snelheid: o.snelheid,
+              rust: o.meting.internetPing,
+              wifi: o.meting.wifi,
+              scan: o.scan,
+            });
+          }
         }
       } catch (fout) {
         console.error(fout);

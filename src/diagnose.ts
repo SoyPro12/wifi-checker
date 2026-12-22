@@ -33,6 +33,8 @@ interface Oorzaak {
   uitleg: string;
   stappen: string[];
   herstel?: HerstelId[];
+  /** Er komt niets meer door de verbinding. Dan mag de app ze vanzelf opnieuw opbouwen. */
+  zonderVerkeer?: true;
 }
 
 const HERSTART_ROUTER =
@@ -69,19 +71,30 @@ export function diagnose(m: Meting): Uitkomst {
   const opWifi = soort === "wifi";
   const opKabel = soort === "kabel";
   const opMobiel = soort === "mobiel";
+  const dnsVast = !!drager?.dnsVast && !opMobiel && drager.dns.length > 0;
 
-  const klaar = (status: Uitkomst["status"], o: Oorzaak): Uitkomst => ({
-    status,
-    oorzaak: o.oorzaak,
-    titel: o.titel,
-    uitleg: o.uitleg,
-    stappen: o.stappen,
-    herstel: o.herstel ?? [],
-    schakels: VOLGORDE.map(
-      (id) => schakels.get(id) ?? { id, naam: NAMEN[id], status: "niet-getest", detail: "Niet getest" },
-    ),
-    opmerkingen,
-  });
+  const klaar = (status: Uitkomst["status"], o: Oorzaak): Uitkomst => {
+    // Vaste DNS-servers zijn een instelling die blijft. Wie ze kwijt wil, moet dat hier kunnen.
+    if (dnsVast && !vpn && !o.herstel?.includes("dns-automatisch")) {
+      opmerkingen.push({
+        tekst: `De DNS-servers van je laptop zijn met de hand ingesteld (${lijst(drager.dns.slice(0, 2))}) en komen dus niet van het netwerk.`,
+        herstel: "dns-automatisch",
+      });
+    }
+    return {
+      status,
+      oorzaak: o.oorzaak,
+      titel: o.titel,
+      uitleg: o.uitleg,
+      stappen: o.stappen,
+      herstel: o.herstel ?? [],
+      zonderVerkeer: !!o.zonderVerkeer,
+      schakels: VOLGORDE.map(
+        (id) => schakels.get(id) ?? { id, naam: NAMEN[id], status: "niet-getest", detail: "Niet getest" },
+      ),
+      opmerkingen,
+    };
+  };
   const stuk = (id: SchakelId, detail: string, o: Oorzaak) => {
     zet(id, "stuk", detail);
     return klaar("stuk", o);
@@ -95,8 +108,9 @@ export function diagnose(m: Meting): Uitkomst {
         titel: "Je wifi-adapter staat uit",
         uitleg:
           "Windows heeft het onderdeel dat wifi ontvangt uitgeschakeld. Zolang dat zo is, ziet je laptop geen enkel netwerk.",
-        stappen: ["Schakel de adapter weer in. Windows vraagt daarvoor toestemming."],
+        stappen: ["Lukt inschakelen niet, herstart dan je laptop."],
         herstel: ["adapter-inschakelen"],
+        zonderVerkeer: true,
       });
     }
     if (windows.wifiDienst === "gestopt") {
@@ -104,11 +118,9 @@ export function diagnose(m: Meting): Uitkomst {
         oorzaak: "dienst-gestopt",
         titel: "De wifi-dienst van Windows draait niet",
         uitleg: "Windows gebruikt een achtergronddienst (WLAN AutoConfig) om wifi te regelen. Die is gestopt.",
-        stappen: [
-          "Start de dienst. Windows vraagt daarvoor toestemming.",
-          "Stopt hij opnieuw, herstart dan je laptop.",
-        ],
+        stappen: ["Stopt de dienst daarna opnieuw, herstart dan je laptop."],
         herstel: ["dienst-starten"],
+        zonderVerkeer: true,
       });
     }
     if (windows.radio === "uit" || windows.radio === "geblokkeerd") {
@@ -120,7 +132,13 @@ export function diagnose(m: Meting): Uitkomst {
           "Zet de vliegtuigstand uit en zet wifi aan in de instellingen.",
           "Lukt dat niet, kijk dan of je toetsenbord een toets met een antenne of vliegtuigje heeft en druk erop.",
         ],
-        herstel: ["open-vliegtuigstand", "open-wifi"],
+        // Een wifi die met een schakelaar of door beleid geblokkeerd is, kan alleen de gebruiker zelf weer aanzetten.
+        herstel: [
+          ...(windows.radio === "uit" ? (["wifi-aanzetten"] as const) : []),
+          "open-vliegtuigstand",
+          "open-wifi",
+        ],
+        zonderVerkeer: true,
       });
     }
     if (!wifiInterface) {
@@ -134,6 +152,7 @@ export function diagnose(m: Meting): Uitkomst {
           "Gebruik je een wifi-stick, steek die dan in een andere usb-poort.",
           "Helpt dat niet, installeer dan het wifi-stuurprogramma van de fabrikant. Download het op een ander toestel of via een netwerkkabel.",
         ],
+        zonderVerkeer: true,
       });
     }
   }
@@ -156,6 +175,7 @@ export function diagnose(m: Meting): Uitkomst {
           "Ben je ergens anders, kies dan een netwerk in de wifi-instellingen.",
         ],
         herstel: ["open-wifi"],
+        zonderVerkeer: true,
       });
     }
     return stuk("wifi", "Niet verbonden", {
@@ -165,11 +185,12 @@ export function diagnose(m: Meting): Uitkomst {
         ? `Je wifi staat aan en ${lijst(bekend.slice(0, 3))} is in de buurt, maar er is geen verbinding.`
         : "Je wifi staat aan, maar er is geen verbinding.",
       stappen: [
-        bekend ? "Maak opnieuw verbinding." : "Kies je netwerk in de wifi-instellingen.",
+        ...(bekend ? [] : ["Kies je netwerk in de wifi-instellingen."]),
         "Vraagt Windows om een wachtwoord, kijk dan op de sticker van je router. Misschien is het gewijzigd.",
         "Lukt het nog niet, kies dan in de instellingen voor 'Netwerk vergeten' en meld je opnieuw aan.",
       ],
       herstel: bekend ? ["bekend-netwerk", "open-wifi"] : ["open-wifi"],
+      zonderVerkeer: true,
     });
   } else {
     const zwak = wifi?.rssi != null && wifi.rssi < ZWAK;
@@ -189,13 +210,14 @@ export function diagnose(m: Meting): Uitkomst {
       uitleg:
         "Je bent verbonden, maar elk toestel heeft een eigen IP-adres van de router nodig. Dat adres komt niet, dus er kan geen verkeer door.",
       stappen: [
-        opKabel ? "Trek de netwerkkabel uit en steek hem weer in." : "Verbreek de wifi en maak opnieuw verbinding.",
+        ...(opKabel ? ["Trek de netwerkkabel uit en steek hem weer in."] : []),
         HERSTART_ROUTER,
         ...(opKabel
           ? ["Probeer een andere kabel of een andere poort op de router.", ...naarWifi]
-          : ["Werkt het op andere toestellen wel, herstart dan de adapter van je laptop."]),
+          : ["Werkt het op andere toestellen wel, dan ligt het aan je laptop. Herstart die dan."]),
       ],
       herstel: opKabel ? (liefstWifi ? ["open-wifi"] : []) : ["opnieuw-verbinden", "adapter-herstarten"],
+      zonderVerkeer: true,
     });
   }
   if (toetsRouter && !drager?.gateway) {
@@ -204,7 +226,7 @@ export function diagnose(m: Meting): Uitkomst {
       titel: "Je laptop weet niet waar de router is",
       uitleg: "Je laptop heeft een adres, maar geen gateway: het adres van de router waar al het verkeer langs moet.",
       stappen: [
-        "Verbreek de verbinding en maak ze opnieuw.",
+        ...(opKabel ? ["Trek de netwerkkabel uit en steek hem weer in."] : []),
         "Heb je ooit zelf een vast IP-adres ingesteld, zet dat dan terug op Automatisch (DHCP).",
         HERSTART_ROUTER,
         ...naarWifi,
@@ -226,6 +248,7 @@ export function diagnose(m: Meting): Uitkomst {
           "Zet de router open en hoog, dus niet in een kast of achter de tv.",
           "Heb je op die plek vaker last, dan helpt een extra toegangspunt of mesh-systeem.",
         ],
+        zonderVerkeer: true,
       });
     }
     return stuk("router", "Antwoordt niet", {
@@ -234,9 +257,10 @@ export function diagnose(m: Meting): Uitkomst {
       uitleg: `Je laptop is ${opKabel ? "aangesloten" : "met de wifi verbonden"}, maar krijgt geen antwoord van de router zelf. Die is waarschijnlijk vastgelopen.`,
       stappen: [
         HERSTART_ROUTER,
-        "Werkt het op andere toestellen wel, dan zit het probleem in je laptop. Maak dan opnieuw verbinding of herstart de adapter.",
+        "Werkt het op andere toestellen wel, dan zit het probleem in je laptop. Herstart die dan.",
       ],
       herstel: opKabel ? [] : ["opnieuw-verbinden", "adapter-herstarten"],
+      zonderVerkeer: true,
     });
   }
   const routerMs = mediaan(m.routerPing?.ms ?? []);
@@ -316,7 +340,9 @@ export function diagnose(m: Meting): Uitkomst {
 
   // Websites. Browsers sturen alles via de proxy, dus als die werkt zijn de eigen DNS en https van de laptop niet nodig.
   const klokFout = bereik.klokVerschil !== null && Math.abs(bereik.klokVerschil) > UUR;
-  const breuk = bereik.viaProxy ? null : websitesStuk(bereik, klokFout, windows.proxy);
+  // Een andere DNS-server instellen kan alleen op een eigen wifi- of kabelverbinding.
+  const dnsStap: HerstelId | null = !drager || vpn || opMobiel ? null : dnsVast ? "dns-automatisch" : "dns-openbaar";
+  const breuk = bereik.viaProxy ? null : websitesStuk(bereik, klokFout, windows.proxy, dnsStap);
   if (breuk) return stuk("websites", breuk.detail, breuk);
   const dnsMs = bereik.dnsSysteemMs;
   const gevonden = dnsMs === null ? "Bereikbaar" : `Gevonden in ${Math.max(1, Math.round(dnsMs))} ms`;
@@ -366,21 +392,31 @@ export function diagnose(m: Meting): Uitkomst {
 }
 
 /** Internet werkt. Waarom openen websites dan niet? */
-function websitesStuk(bereik: Bereik, klokFout: boolean, proxy: string | null): (Oorzaak & { detail: string }) | null {
+function websitesStuk(
+  bereik: Bereik,
+  klokFout: boolean,
+  proxy: string | null,
+  dnsStap: HerstelId | null,
+): (Oorzaak & { detail: string }) | null {
   if (!bereik.dnsSysteem) {
     if (bereik.dnsOpenbaar) {
+      const vast = dnsStap === "dns-automatisch";
       return {
         detail: "Namen niet gevonden",
         oorzaak: "dns-eigen",
         titel: "Je DNS-server werkt niet",
-        uitleg:
-          "Internet werkt, maar je laptop kan de naam van een website niet omzetten in een adres. De DNS-server die daarvoor is ingesteld, antwoordt niet. Een andere server doet het wel.",
-        stappen: [
-          "Leeg eerst het DNS-geheugen en controleer opnieuw.",
-          "Herstart de router. Die is meestal ook je DNS-server.",
-          "Blijft het stuk, stel dan zelf een DNS-server in: bij je netwerk onder 'DNS-servertoewijzing', met 1.1.1.1 en 8.8.8.8.",
-        ],
-        herstel: ["dns-legen", "open-dns"],
+        uitleg: `Internet werkt, maar je laptop kan de naam van een website niet omzetten in een adres. De DNS-server die daarvoor ${vast ? "met de hand is ingesteld" : "is ingesteld"}, antwoordt niet. Een andere server doet het wel.`,
+        stappen: vast
+          ? ["Wil je de ingestelde servers houden, kijk dan in de netwerkinstellingen of de adressen kloppen."]
+          : [
+              "Herstart de router. Die is meestal ook je DNS-server.",
+              ...(dnsStap
+                ? []
+                : [
+                    "Blijft het stuk, stel dan zelf een DNS-server in: bij je netwerk onder 'DNS-servertoewijzing', met 1.1.1.1 en 8.8.8.8.",
+                  ]),
+            ],
+        herstel: ["dns-legen", ...(dnsStap ? [dnsStap] : []), "open-dns"],
       };
     }
     return {
@@ -404,10 +440,10 @@ function websitesStuk(bereik: Bereik, klokFout: boolean, proxy: string | null): 
       titel: "Je proxy werkt niet",
       uitleg: `Windows stuurt websites via een tussenstation (${proxy}), maar dat antwoordt niet. Daardoor openen browsers niets, terwijl internet wel werkt.`,
       stappen: [
-        "Zet de proxy uit in de instellingen, tenzij je werk of school die verplicht.",
+        "Verplicht je werk of school de proxy, vraag dan de beheerder of hij draait.",
         "Heb je hem niet zelf ingesteld, scan je laptop dan op ongewenste programma's.",
       ],
-      herstel: ["open-proxy"],
+      herstel: ["proxy-uitzetten", "open-proxy"],
     };
   }
   if (bereik.https !== "goed" && klokFout) {

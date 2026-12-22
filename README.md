@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/SoyPro12/wifi-checker/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/SoyPro12/wifi-checker/actions/workflows/tests.yml)
 
-Werkt je wifi niet? Wifi checker kijkt op je Windows-laptop waar het stukgaat, legt het uit en helpt het op te lossen. Dat werkt ook zonder internet. Werkt alles, dan meet de app je snelheid en zegt wat je kunt verbeteren.
+Werkt je wifi niet? Wifi checker kijkt op je Windows-laptop waar het stukgaat, legt het uit en lost zelf op wat veilig kan. Voor al het andere vraagt de app het eerst. Dat werkt ook zonder internet. Werkt alles, dan meet de app je snelheid en zegt wat je kunt verbeteren.
 
 ## Installeren
 
@@ -26,9 +26,17 @@ npm start
 
 ## Wat de app doet
 
-**Controle** test vijf schakels na elkaar: je laptop, de wifi, de router, internet en websites. Bij de eerste schakel die niet antwoordt, vertelt de app wat er aan de hand is en wat je kunt doen. Sommige stappen voert ze voor je uit, zoals opnieuw verbinden of de wifi-adapter herstarten. Dat gebeurt alleen als je op de knop drukt.
+**Controle** test vijf schakels na elkaar: je laptop, de wifi, de router, internet en websites. Bij de eerste schakel die niet antwoordt, vertelt de app wat er aan de hand is.
 
-**Sneller maken** meet je download, upload en reactietijd en bekijkt welke netwerken in de buurt zitten. Je krijgt advies over bijvoorbeeld de band, het kanaal of de plaats van je router.
+Daarna probeert ze het zelf op te lossen. Na elke stap meet ze opnieuw, en je ziet per stap of hij hielp.
+
+- **Vanzelf**: het DNS-geheugen legen, verbinden met het ene bekende netwerk in de buurt, en opnieuw verbinden als er toch niets meer door de verbinding komt.
+- **Eerst vragen**: alles waarvoor Windows beheerdersrechten vraagt, een instelling die blijft staan (wifi aanzetten, een andere DNS-server, de proxy uitzetten), een verbinding verbreken die nog werkt, verbinden met een netwerk zonder wachtwoord en kiezen tussen meerdere netwerken. De app zegt erbij wat het gevolg is, en je antwoordt met ja of nee.
+- **Nooit**: een opgeslagen netwerk verwijderen, of iets aanpassen op je router.
+
+Wat de app aan een instelling veranderde, zet je met één knop terug. De precieze grens staat in [docs/specs/app.md](docs/specs/app.md#zelf-oplossen).
+
+**Sneller maken** meet je download, upload en reactietijd en bekijkt welke netwerken in de buurt zitten. Je krijgt advies over bijvoorbeeld de band, het kanaal of de plaats van je router. Kan je laptop zelf iets doen, zoals overstappen naar 5 GHz of een snellere DNS-server instellen, dan vraagt de app of ze dat mag. Daarna zegt ze wat er veranderde.
 
 ## Wat er over je netwerk naar buiten gaat
 
@@ -47,7 +55,7 @@ npm run test:scherm
 npm run controle
 ```
 
-`npm run demo` toont een verzonnen storing. Een andere kies je met `node src/start.ts --voorbeeld dns-eigen`; een onbekende naam geeft de lijst.
+`npm run demo` toont een verzonnen storing waarbij de app iets probeert en daarna een vraag stelt. Een andere kies je met `node src/start.ts --voorbeeld niet-verbonden` (de app lost het zelf op) of `--voorbeeld dns-eigen` (pas na een ja); een onbekende naam geeft de lijst. In de demo verandert er niets aan je laptop.
 
 GitHub draait deze tests bij elke push en bouwt dan ook het installatiebestand. Zelf de map met de app klaarzetten kan met `npm run bouw`; die staat daarna in `dist/app`.
 

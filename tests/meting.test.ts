@@ -382,3 +382,34 @@ test("snelheid: valt de verbinding halverwege stil, dan telt die stilte mee", as
   const eind = (await meetSnelheid("download", (n) => getoond.push(n), opties))!;
   assert.ok(eind < getoond.at(-1)! / 2, `${eind} tegenover ${getoond.at(-1)}`);
 });
+
+test("scan: een netwerk zonder wachtwoord is gemerkt als open", () => {
+  const s = leesScan(
+    {
+      toegang: true,
+      netwerken: [
+        { ssid: "Voorbeeld-gast", bssid: "00:00:5e:00:53:02", rssi: -50, khz: 2412000, phy: "HT", open: true },
+        { ssid: "Voorbeeldnetwerk", bssid: "00:00:5e:00:53:01", rssi: -60, khz: 2437000, phy: "HT", open: false },
+      ],
+    },
+    null,
+  );
+  assert.ok(s.status === "ok");
+  assert.deepEqual(
+    s.netwerken.map((n) => [n.ssid, n.open ?? false]),
+    [
+      ["Voorbeeld-gast", true],
+      ["Voorbeeldnetwerk", false],
+    ],
+  );
+});
+
+test("Windows-stand: met de hand ingestelde DNS-servers komen mee per adapter", () => {
+  const r = ruw();
+  r.interfaces[0]!.dnsVast = true;
+  const s = leesStand(r);
+  assert.deepEqual(
+    s.interfaces.map((i) => i.dnsVast),
+    [true, ...s.interfaces.slice(1).map(() => false)],
+  );
+});
