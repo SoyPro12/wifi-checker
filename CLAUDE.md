@@ -43,6 +43,13 @@ Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.cl
 - **skill-creator**: als een werkwijze in dit project voor de tweede keer terugkomt (bijvoorbeeld een nieuwe netwerktest toevoegen), stel voor er een skill van te maken.
 - **claude-code-setup**: de automation-recommender is op 22 december 2026 één keer gedraaid, bij de opzet. Draai hem opnieuw als het project sterk verandert, en in elk geval zodra de stack gekozen is en de eerste code er staat.
 
+## Hooks
+
+De repo is publiek: https://github.com/SoyPro12/wifi-checker. Wat je pusht, kan iedereen lezen. Twee hooks in `.claude/settings.json` helpen daarbij (spec: `docs/specs/hooks.md`, tests: `node --test tests/hooks.test.mjs`):
+
+- **`bescherm-prive.mjs`** houdt `.env`-bestanden, echte hardware-adressen en wifi-sleutels tegen, bij het bewerken en bij `git commit`. Bewaar ruwe metingen in `metingen/ruw/` (git negeert die map) en gebruik in tests verzonnen waarden, zoals `00:00:5E:00:53:01`. Netwerknamen herkent de hook niet: vervang die zelf door iets als `Voorbeeldnetwerk`.
+- **`herinner-vault.mjs`** vraagt bij het stoppen om de vault bij te werken als de laatste commit nieuwer is dan de projectnotities.
+
 ## Obsidian-vault bijhouden
 
 - De projectnotities staan in `C:\Users\jonas\Obsidian Vault\Obsidian Vault\Wifi checker\` (in WSL: `/mnt/c/Users/jonas/Obsidian Vault/Obsidian Vault/Wifi checker/`): de hub `Wifi checker.md`, `Beslissingen.md`, `Logboek.md` en `Architectuur.md`. Lees bij de start van elke taak de hub en de laatste ingangen van `Logboek.md` en `Beslissingen.md`, zodat je weet waar het project staat.

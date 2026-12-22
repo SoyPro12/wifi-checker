@@ -6,6 +6,10 @@
 .env.*
 !.env.example
 
+# Ruwe wifi-metingen (netwerknamen, hardware-adressen) en het Windows-rapport
+metingen/ruw/
+wlan-report*.html
+
 # Afhankelijkheden, build en testuitvoer
 node_modules/
 dist/
