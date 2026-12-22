@@ -64,9 +64,9 @@ Diagram: `docs/diagrammen/installatie.html` (bron: `installatie.json`).
 
 ## Klaar als
 
-- [ ] De workflow is groen op `main`.
+- [x] De workflow is groen op `main` (22 december 2026).
 - [x] Op een schone Windows lukt installeren, starten via de snelkoppeling, bijwerken en verwijderen (de taak Installatiebestand, 22 december 2026).
-- [x] Op Jonas' laptop start de geïnstalleerde app vanuit het startmenu, zonder zwart venster. Bijwerken en verwijderen zijn daar niet geprobeerd.
+- [x] Op Jonas' laptop start de geïnstalleerde app vanuit het startmenu, zonder zwart venster. Opnieuw installeren over de draaiende app lukt daar ook. Verwijderen is alleen op GitHub geprobeerd.
 
 ## Later
 
