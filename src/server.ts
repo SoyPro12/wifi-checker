@@ -1,4 +1,5 @@
 // De pagina en de API, alleen voor deze laptop.
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
@@ -12,9 +13,13 @@ export interface Bron {
   meet(opVoortgang: Voortgang): Promise<Meting>;
   meetSnelheden(meting: Meting, opVoortgang: Voortgang): Promise<OptimaliseerMeting>;
   doe?: Uitvoerder;
+  /** De naam van de verzonnen meting, als dit de demo is. */
+  voorbeeld?: string;
 }
 
 const WEB = join(import.meta.dirname, "..", "web");
+export const VERSIE: string = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version;
+const kenmerk = (voorbeeld?: string) => ({ app: "wifi-checker", versie: VERSIE, voorbeeld: voorbeeld ?? null });
 const BESTANDEN: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
@@ -70,6 +75,10 @@ export function maakServer(bron: Bron, opAantalVensters: (aantal: number) => voi
         opAantalVensters(++vensters);
         antwoord.on("close", () => opAantalVensters(--vensters));
         return;
+      }
+      if (pad === "/api/app") {
+        antwoord.setHeader("Content-Type", "application/json");
+        return void antwoord.end(JSON.stringify(kenmerk(bron.voorbeeld)));
       }
       const bestand = Object.hasOwn(BESTANDEN, pad) ? BESTANDEN[pad] : undefined;
       if (!bestand) return weiger(404, "Niet gevonden.");
@@ -128,6 +137,17 @@ export function maakServer(bron: Bron, opAantalVensters: (aantal: number) => voi
     }
   });
   return server;
+}
+
+/** Draait op deze poort al dezelfde app, in dezelfde versie? Dan volstaat een extra venster. */
+export async function draaitAl(poort: number, voorbeeld?: string): Promise<boolean> {
+  try {
+    const antwoord = await fetch(`http://127.0.0.1:${poort}/api/app`, { signal: AbortSignal.timeout(1500) });
+    const gevonden: unknown = await antwoord.json();
+    return JSON.stringify(gevonden) === JSON.stringify(kenmerk(voorbeeld));
+  } catch {
+    return false; // een ander programma, of niets
+  }
 }
 
 async function leesJson(verzoek: http.IncomingMessage): Promise<Record<string, unknown>> {

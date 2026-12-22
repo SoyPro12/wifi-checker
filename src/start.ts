@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as wacht } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { meet, meetSnelheden } from "./meting/verzamel.ts";
-import { type Bron, maakServer } from "./server.ts";
+import { type Bron, draaitAl, maakServer } from "./server.ts";
 import { type MetingNaam, metingen, snel, traag } from "./voorbeelden.ts";
 
 const { values: opties } = parseArgs({
@@ -26,6 +26,7 @@ function voorbeeld(naam: string): Bron {
     process.exit(1);
   }
   return {
+    voorbeeld: naam,
     async meet(meld) {
       meld("windows");
       await wacht(600);
@@ -52,6 +53,7 @@ function voorbeeld(naam: string): Bron {
   };
 }
 
+const poort = Number(opties.poort);
 let sluiten: NodeJS.Timeout | undefined;
 const sluitOver = (ms: number) => {
   clearTimeout(sluiten);
@@ -63,9 +65,22 @@ const server = maakServer(opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { mee
   else sluitOver(5000);
 });
 
-server.once("error", (fout: NodeJS.ErrnoException) => {
+function openVenster(adres: string) {
+  const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
+    .map((map) => join(map ?? "", "Microsoft", "Edge", "Application", "msedge.exe"))
+    .find((pad) => existsSync(pad));
+  const [programma, args] = edge ? [edge, [`--app=${adres}`, "--window-size=1080,860"]] : ["explorer.exe", [adres]];
+  spawn(programma, args, { detached: true, stdio: "ignore" }).unref();
+}
+
+server.once("error", async (fout: NodeJS.ErrnoException) => {
   // EACCES: Windows heeft de poort gereserveerd, bijvoorbeeld voor Hyper-V.
   if (fout.code !== "EADDRINUSE" && fout.code !== "EACCES") throw fout;
+  // Twee keer op het icoon geklikt: de app draait al, dus alleen een venster erbij.
+  if (!opties["geen-venster"] && (await draaitAl(poort, opties.voorbeeld))) {
+    openVenster(`http://127.0.0.1:${poort}/`);
+    process.exit(0);
+  }
   server.listen(0, "127.0.0.1");
 });
 server.on("listening", () => {
@@ -73,10 +88,6 @@ server.on("listening", () => {
   console.log(`Wifi checker draait op ${adres}`);
   if (opties["geen-venster"]) return;
   sluitOver(60_000);
-  const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
-    .map((map) => join(map ?? "", "Microsoft", "Edge", "Application", "msedge.exe"))
-    .find((pad) => existsSync(pad));
-  const [programma, args] = edge ? [edge, [`--app=${adres}`, "--window-size=1080,860"]] : ["explorer.exe", [adres]];
-  spawn(programma, args, { detached: true, stdio: "ignore" }).unref();
+  openVenster(adres);
 });
-server.listen(Number(opties.poort), "127.0.0.1");
+server.listen(poort, "127.0.0.1");

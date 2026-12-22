@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import type { Opdracht } from "../src/herstel.ts";
-import { type Bron, maakServer } from "../src/server.ts";
+import { type Bron, draaitAl, maakServer, VERSIE } from "../src/server.ts";
 import type { Meting } from "../src/types.ts";
 import { metingen, traag } from "../src/voorbeelden.ts";
 
@@ -41,7 +41,7 @@ async function opzet(t: TestContext, meting: () => Meting = metingen["alles-goed
         .map((l) => JSON.parse(l)),
     };
   };
-  return { vraag, post, eigen, gedaan, aantalSnelheden: () => snelheden };
+  return { vraag, post, eigen, gedaan, port, aantalSnelheden: () => snelheden };
 }
 
 test("de pagina komt mee met een streng beleid voor bronnen van buitenaf", async (t) => {
@@ -141,4 +141,30 @@ test("ongeldige invoer wordt geweigerd", async (t) => {
   const { vraag, eigen } = await opzet(t);
   assert.equal((await vraag("/api/controle", eigen, "geen json")).code, 400);
   assert.equal((await vraag("/api/controle", eigen, `"${"x".repeat(5000)}"`)).code, 400);
+});
+
+test("de app zegt wie ze is, zodat een tweede start haar herkent", async (t) => {
+  const { vraag, port } = await opzet(t);
+  const r = await vraag("/api/app");
+  assert.deepEqual(JSON.parse(r.tekst), { app: "wifi-checker", versie: VERSIE, voorbeeld: null });
+  assert.match(VERSIE, /^\d+\.\d+\.\d+$/);
+  assert.equal(await draaitAl(port), true);
+  assert.equal(await draaitAl(port, "router-weg"), false, "de demo is een andere app");
+  assert.equal((await vraag("/api/app", { "sec-fetch-site": "cross-site" })).code, 403);
+});
+
+test("een demo herkent alleen dezelfde demo", async (t) => {
+  const { port } = await opzet(t, undefined, { voorbeeld: "router-weg" });
+  assert.equal(await draaitAl(port, "router-weg"), true);
+  assert.equal(await draaitAl(port), false);
+  assert.equal(await draaitAl(port, "traag"), false);
+});
+
+test("een ander programma op de poort is niet de app", async (t) => {
+  const ander = http.createServer((_, antwoord) => antwoord.end("<title>Wifi checker</title>"));
+  await new Promise<void>((r) => ander.listen(0, "127.0.0.1", r));
+  const { port } = ander.address() as AddressInfo;
+  assert.equal(await draaitAl(port), false);
+  await new Promise((r) => ander.close(r));
+  assert.equal(await draaitAl(port), false);
 });
