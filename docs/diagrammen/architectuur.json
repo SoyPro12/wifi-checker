@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Wifi checker: eerste schets (voorstel)",
+    "title": "Wifi checker: opbouw van versie 1",
     "locale": "nl",
     "output": "docs/diagrammen/architectuur.html",
     "quality_profile": "showcase"
@@ -10,23 +10,28 @@
   "layout": { "mode": "auto" },
   "components": [
     { "id": "gebruiker", "type": "external", "icon": "person", "label": "Gebruiker", "sublabel": "Wifi stuk of te traag" },
-    { "id": "scherm", "type": "frontend", "label": "Scherm", "sublabel": "Werkt zonder internet" },
-    { "id": "metingen", "type": "backend", "icon": "search", "label": "Netwerkmetingen", "sublabel": "Lokaal op het toestel", "detail": "Leest de toestand van de wifi en test stap voor stap: adapter, router, DNS, internet." },
-    { "id": "troubleshooter", "type": "backend", "icon": "tool", "label": "Troubleshooter", "sublabel": "Offline: oorzaak en oplossing" },
-    { "id": "optimizer", "type": "backend", "icon": "chart", "label": "Optimizer", "sublabel": "Online: advies op maat" },
-    { "id": "netwerk", "type": "external", "icon": "gateway", "label": "Wifi en router", "sublabel": "Het netwerk van de gebruiker" },
-    { "id": "internet", "type": "external", "icon": "globe", "label": "Internet", "sublabel": "Snelheid en bereikbaarheid" }
+    { "id": "scherm", "type": "frontend", "label": "Scherm", "sublabel": "Eigen Edge-venster", "detail": "web/: laadt alles van de laptop zelf en vraagt niets op van internet." },
+    { "id": "server", "type": "backend", "label": "Lokale server", "sublabel": "Alleen op 127.0.0.1", "detail": "src/server.ts en src/start.ts: weigert verzoeken van andere websites en stopt als het venster dicht is." },
+    { "id": "metingen", "type": "backend", "icon": "search", "label": "Metingen", "sublabel": "Lezen uit, oordelen niet", "detail": "src/meting/: leest Windows uit en test router, internet, DNS en websites." },
+    { "id": "diagnose", "type": "backend", "icon": "tool", "label": "Diagnose", "sublabel": "Eerste stukke schakel", "detail": "src/diagnose.ts: van meting naar oorzaak en stappen. Werkt zonder internet." },
+    { "id": "advies", "type": "backend", "icon": "chart", "label": "Advies", "sublabel": "Alleen als internet werkt", "detail": "src/advies.ts: van meting en snelheid naar tips." },
+    { "id": "herstel", "type": "backend", "label": "Herstel", "sublabel": "Vaste lijst stappen", "detail": "src/herstel.ts: draait alleen na een klik op een knop." },
+    { "id": "windows", "type": "external", "label": "Windows", "sublabel": "Adapter, radio, scan" },
+    { "id": "internet", "type": "external", "icon": "globe", "label": "Router en internet", "sublabel": "Bereik en snelheid" }
   ],
   "connections": [
     { "id": "start", "from": "gebruiker", "to": "scherm", "label": "Start controle", "variant": "emphasis" },
-    { "id": "meet", "from": "scherm", "to": "metingen", "label": "Meet", "variant": "emphasis" },
-    { "id": "test", "from": "metingen", "to": "netwerk", "label": "Test verbinding" },
-    { "id": "stuk", "from": "metingen", "to": "troubleshooter", "label": "Geen internet", "variant": "emphasis" },
-    { "id": "werkt", "from": "metingen", "to": "optimizer", "label": "Internet werkt" },
-    { "id": "snelheid", "from": "optimizer", "to": "internet", "label": "Meet snelheid" }
+    { "id": "vraag", "from": "scherm", "to": "server", "label": "Vraagt meting", "variant": "emphasis" },
+    { "id": "meet", "from": "server", "to": "metingen", "label": "Meet", "variant": "emphasis" },
+    { "id": "oorzaak", "from": "server", "to": "diagnose", "label": "Zoekt oorzaak", "variant": "emphasis" },
+    { "id": "tips", "from": "server", "to": "advies", "label": "Zoekt tips" },
+    { "id": "klik", "from": "server", "to": "herstel", "label": "Na een klik" },
+    { "id": "lees", "from": "metingen", "to": "windows", "label": "Leest uit" },
+    { "id": "test", "from": "metingen", "to": "internet", "label": "Test" },
+    { "id": "repareer", "from": "herstel", "to": "windows", "label": "Past aan" }
   ],
   "cards": [
-    { "dot": "amber", "title": "Nog niets gebouwd", "items": ["Platform en stack zijn nog niet gekozen.", "Deze indeling volgt alleen uit het projectdoel."] },
-    { "dot": "cyan", "title": "Vaste eis", "items": ["De troubleshooter werkt zonder internet.", "Alleen de optimizer mag internet nodig hebben."] }
+    { "dot": "cyan", "title": "Werkt zonder internet", "items": ["Scherm, server, metingen en diagnose draaien op de laptop.", "Alleen de snelheidstest heeft internet nodig."] },
+    { "dot": "amber", "title": "Testen zonder kapotte wifi", "items": ["Diagnose en advies krijgen een meting als invoer.", "De tests geven ze verzonnen metingen."] }
   ]
 }

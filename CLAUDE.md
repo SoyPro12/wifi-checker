@@ -5,7 +5,9 @@ Doel: een offline wifi-troubleshooter en een online wifi-optimizer.
 - **Offline troubleshooter**: zoekt uit waarom de wifi of het internet niet werkt, en moet dus zelf werken zonder internet.
 - **Online optimizer**: helpt een verbinding die wel werkt beter te maken.
 
-Stand op 22 december 2026: alleen de projectopzet staat er. Er is nog geen code, en platform en stack zijn nog niet gekozen. De eerste schets staat in `docs/diagrammen/architectuur.html` (bron: `architectuur.json`, opnieuw te bouwen met archify); alles daarin is een voorstel tot Jonas het bevestigt. Werk deze alinea bij zodra dat verandert.
+Stand op 22 december 2026: versie 1 werkt op Jonas' Windows-laptop, het platform dat hij koos. De app is TypeScript dat Node rechtstreeks uitvoert, zonder buildstap en zonder pakketten tijdens het draaien, met het scherm in een eigen Edge-venster. Spec: `docs/specs/app.md`. Diagram: `docs/diagrammen/architectuur.html` (bron: `architectuur.json`, opnieuw te bouwen met archify). Nog niet echt geprobeerd: een echte storing, en de herstelknoppen die de wifi verbreken of beheerdersrechten vragen. Werk deze alinea bij zodra dat verandert.
+
+Commando's: `npm start` (de app), `npm run demo` (een verzonnen storing), `npm test`, `npm run test:scherm` (in Edge) en `npm run controle` (opmaak en types). Voer op Jonas' laptop geen herstelstap uit die de wifi verbreekt zonder het te vragen: hij gebruikt die verbinding.
 
 Antwoord in het Nederlands.
 
@@ -41,14 +43,17 @@ Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.cl
 - **archify**: maak een diagram bij de start van het project of van een grote wijziging (plan of architectuur), en met `archify-pr` bij het voorbereiden van een PR met een grote diff.
 - **find-skills**: als een taak om een vaardigheid vraagt die het project nog niet heeft (bijvoorbeeld netwerkdiagnose op een bepaald platform), zoek dan eerst met find-skills (skills.sh en `npx skills find`) naar een bestaande skill. Toon Jonas de beste opties met installaties en GitHub-sterren, en installeer niets zonder zijn ja.
 - **skill-creator**: als een werkwijze in dit project voor de tweede keer terugkomt (bijvoorbeeld een nieuwe netwerktest toevoegen), stel voor er een skill van te maken.
-- **claude-code-setup**: de automation-recommender is op 22 december 2026 één keer gedraaid, bij de opzet. Draai hem opnieuw als het project sterk verandert, en in elk geval zodra de stack gekozen is en de eerste code er staat.
+- **claude-code-setup**: de automation-recommender is op 22 december 2026 één keer gedraaid, bij de opzet. Op dezelfde dag is hij opnieuw gedraaid, toen de eerste code er stond. Draai hem opnieuw als het project sterk verandert.
 
 ## Hooks
 
-De repo is publiek: https://github.com/SoyPro12/wifi-checker. Wat je pusht, kan iedereen lezen. Twee hooks in `.claude/settings.json` helpen daarbij (spec: `docs/specs/hooks.md`, tests: `node --test tests/hooks.test.mjs`):
+De repo is publiek: https://github.com/SoyPro12/wifi-checker. Wat je pusht, kan iedereen lezen. Drie hooks in `.claude/settings.json` helpen bij het werk (spec: `docs/specs/hooks.md`, tests: `node --test tests/hooks.test.mjs`):
 
-- **`bescherm-prive.mjs`** houdt `.env`-bestanden, echte hardware-adressen en wifi-sleutels tegen, bij het bewerken en bij `git commit`. Bewaar ruwe metingen in `metingen/ruw/` (git negeert die map) en gebruik in tests verzonnen waarden, zoals `00:00:5E:00:53:01`. Netwerknamen herkent de hook niet: vervang die zelf door iets als `Voorbeeldnetwerk`.
+- **`bescherm-prive.mjs`** houdt `.env`-bestanden, echte hardware-adressen en wifi-sleutels tegen, bij het bewerken en bij `git commit`. Bewaar ruwe metingen in `metingen/ruw/` (git negeert die map) en gebruik in tests verzonnen waarden, zoals `00:00:5E:00:53:01`. Netwerknamen herkent de hook niet: vervang die zelf door iets als `Voorbeeldnetwerk`, en draai voor elke push `node scripts/zoek-netwerknamen.mjs`.
 - **`herinner-vault.mjs`** vraagt bij het stoppen om de vault bij te werken als de laatste commit nieuwer is dan de projectnotities.
+- **`opmaak-types.mjs`** maakt een bewerkt bestand op met Prettier en controleert de types. Doet niets zolang `npm install` niet gedraaid is.
+
+Verder in het project: de skill `netwerktest-toevoegen` (gebruik hem voor elke nieuwe meting, oorzaak of tip) en de subagent `privacycontrole` (gebruik hem voor een push met nieuwe tests, voorbeelden, schermfoto's of documentatie).
 
 ## Obsidian-vault bijhouden
 
