@@ -129,8 +129,13 @@ describe("scherm", { concurrency: 4 }, () => {
     await page.getByRole("heading", { name: "Je verbinding werkt weer" }).waitFor();
     assert.equal(gedaan.length, 2);
     assert.equal(await page.locator(".gedaan li").count(), 2);
-    await page.getByRole("button", { name: "DNS terug op automatisch" }).waitFor();
     await foto(page, "goed");
+    // Terugzetten is ook ingrijpend, dus ook dat is een vraag met de gevolgen erbij.
+    await page.getByRole("heading", { name: "Mag de app de DNS-servers terugzetten op automatisch?" }).waitFor();
+    await page.getByRole("button", { name: "Ja, doe maar" }).click();
+    await page.getByText("Je laptop krijgt de DNS-servers weer van het netwerk.").waitFor();
+    assert.equal(gedaan.length, 3);
+    assert.equal(await page.locator(".vraag").count(), 0, "daarna valt er niets meer terug te zetten");
   });
 
   test("nee op een vraag: de app doet de stap niet", async (t) => {

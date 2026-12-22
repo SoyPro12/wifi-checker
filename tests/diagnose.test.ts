@@ -280,3 +280,22 @@ test("zonder eigen wifi of kabel biedt de app geen andere DNS-server aan", () =>
     "dan legt de app uit hoe het met de hand kan",
   );
 });
+
+test("kon geen enkele test naar de router lopen, dan verbreekt de app de wifi niet uit zichzelf", () => {
+  const m = metingen["router-weg"]();
+  m.routerPing = null;
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "router-weg");
+  assert.equal(u.zonderVerkeer, false);
+  m.routerTcp = false;
+  assert.equal(diagnose(m).zonderVerkeer, true, "de router zweeg ook op een gewone verbinding");
+});
+
+test("een router die ping negeert maar wel leeft, is niet de oorzaak", () => {
+  const m = metingen["router-weg"]();
+  m.routerTcp = true;
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "internet-weg");
+  assert.equal(u.zonderVerkeer, false);
+  assert.equal(u.schakels[2]!.status, "goed");
+});

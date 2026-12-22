@@ -40,7 +40,10 @@ test("een adapternaam kan geen eigen opdracht toevoegen", async () => {
   m.windows.uitgeschakeldeAdapter = "Wi-Fi'; Remove-Item x; '";
   const { gedaan, doe } = opnemen();
   await herstel("adapter-inschakelen", m, doe);
-  assert.match(binnenste(gedaan[0]!), /Enable-NetAdapter -Name 'Wi-Fi''; Remove-Item x; ''' -Confirm:\$false$/);
+  assert.match(
+    binnenste(gedaan[0]!),
+    /Enable-NetAdapter -Name \(\[WildcardPattern\]::Escape\('Wi-Fi''; Remove-Item x; '''\)\) -Confirm:\$false$/,
+  );
 });
 
 test("een mislukte stap met beheerdersrechten legt uit wat er nodig is", async () => {
@@ -69,7 +72,7 @@ test("met twee wifi-adapters gaat de stap over de adapter die verbonden is", asy
   m.windows.interfaces.unshift({ naam: "Wi-Fi oud", soort: "wifi", actief: false, ipv4: [], gateway: null, dns: [] });
   const { gedaan, doe } = opnemen();
   await herstel("adapter-herstarten", m, doe);
-  assert.match(binnenste(gedaan[0]!), /-Name 'Wi-Fi' /);
+  assert.match(binnenste(gedaan[0]!), /-Name \(\[WildcardPattern\]::Escape\('Wi-Fi'\)\) /);
 });
 
 test("een andere DNS-server: op de adapter die het verkeer draagt, met beheerdersrechten", async () => {
@@ -133,4 +136,32 @@ test("elke stap die iets terugzet, bestaat en is zelf geen venster", () => {
     assert.ok(stap.blijvend, `${id}: alleen een blijvende instelling heeft een weg terug nodig`);
     assert.ok(!HERSTEL[stap.terug].venster, id);
   }
+});
+
+test("een sterretje in een adapternaam raakt geen andere adapters", async () => {
+  const m = gezond();
+  m.windows.interfaces[0]!.naam = "Wi-Fi*";
+  const { gedaan, doe } = opnemen();
+  await herstel("adapter-herstarten", m, doe);
+  assert.match(binnenste(gedaan[0]!), /Restart-NetAdapter -Name \(\[WildcardPattern\]::Escape\('Wi-Fi\*'\)\) /);
+});
+
+test("faalt de tweede opdracht van een stap, dan meldt de stap dat een deel wel liep", async () => {
+  let keer = 0;
+  const half = await herstel("opnieuw-verbinden", gezond(), async () => {
+    if (++keer === 2) throw new Error("mislukt");
+  });
+  assert.deepEqual([half.gelukt, half.deels], [false, true]);
+  const niets = await herstel("opnieuw-verbinden", gezond(), async () => {
+    throw new Error("mislukt");
+  });
+  assert.deepEqual([niets.gelukt, niets.deels], [false, undefined]);
+});
+
+test("openbare DNS: ook over IPv6 als de adapter daar nu een DNS-server heeft", async () => {
+  const m = metingen["dns-eigen"]();
+  m.windows.interfaces[0]!.dns = ["192.0.2.1", "fe80::1"];
+  const { gedaan, doe } = opnemen();
+  await herstel("dns-openbaar", m, doe);
+  assert.match(binnenste(gedaan[0]!), /2606:4700:4700::1111/);
 });

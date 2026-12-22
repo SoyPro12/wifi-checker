@@ -30,11 +30,11 @@ npm start
 
 Daarna probeert ze het zelf op te lossen. Na elke stap meet ze opnieuw, en je ziet per stap of hij hielp.
 
-- **Vanzelf**: het DNS-geheugen legen, verbinden met het ene bekende netwerk in de buurt, en opnieuw verbinden als er toch niets meer door de verbinding komt.
-- **Eerst vragen**: alles waarvoor Windows beheerdersrechten vraagt, een instelling die blijft staan (wifi aanzetten, een andere DNS-server, de proxy uitzetten), een verbinding verbreken die nog werkt, verbinden met een netwerk zonder wachtwoord en kiezen tussen meerdere netwerken. De app zegt erbij wat het gevolg is, en je antwoordt met ja of nee.
-- **Nooit**: een opgeslagen netwerk verwijderen, of iets aanpassen op je router.
+Zonder te vragen leegt de app het DNS-geheugen, verbindt ze met het ene bekende netwerk in de buurt, en verbindt ze opnieuw als er toch niets meer door de verbinding komt.
 
-Wat de app aan een instelling veranderde, zet je met één knop terug. De precieze grens staat in [docs/specs/app.md](docs/specs/app.md#zelf-oplossen).
+Voor de rest vraagt ze het eerst: alles waarvoor Windows beheerdersrechten vraagt, een instelling die blijft staan (wifi aanzetten, een andere DNS-server, de proxy uitzetten), een verbinding verbreken die nog werkt, verbinden met een netwerk zonder wachtwoord en kiezen tussen meerdere netwerken. De app zegt erbij wat het gevolg is, en je antwoordt met ja of nee. Wat ze aan een instelling veranderde, kun je daarna laten terugzetten.
+
+Een opgeslagen netwerk verwijdert de app nooit, en aan je router verandert ze niets. De precieze grens staat in [docs/specs/app.md](docs/specs/app.md#zelf-oplossen).
 
 **Sneller maken** meet je download, upload en reactietijd en bekijkt welke netwerken in de buurt zitten. Je krijgt advies over bijvoorbeeld de band, het kanaal of de plaats van je router. Kan je laptop zelf iets doen, zoals overstappen naar 5 GHz of een snellere DNS-server instellen, dan vraagt de app of ze dat mag. Daarna zegt ze wat er veranderde.
 

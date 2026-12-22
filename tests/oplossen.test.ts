@@ -139,3 +139,31 @@ test("na een ja gaat de app verder met veilige stappen, maar nooit met een tweed
   ]);
   assert.ok(!gedaan.some((o) => /RunAs/.test(Buffer.from(o.args.at(-1)!, "base64").toString("utf16le"))));
 });
+
+test("mislukt de meting na een stap, dan staat de stap in het logboek en doet de app niets meer uit zichzelf", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { begin, omgeving, gedaan } = opzet(["niet-verbonden"], {
+    meet: async () => {
+      throw new Error("meting mislukt");
+    },
+  });
+  const na = await losOp(begin, omgeving);
+  assert.deepEqual(kort(na.gedaan), ["bekend-netwerk: gedaan"]);
+  assert.match(na.gedaan[0]!.tekst, /De meting daarna mislukte\. Controleer opnieuw\.$/);
+  assert.equal(gedaan.length, 1);
+  assert.equal(na.uitkomst.oorzaak, "niet-verbonden", "de oude stand blijft staan");
+});
+
+test("liep een stap half, dan meet de app opnieuw: de wifi kan nu los zijn", async () => {
+  let opdrachten = 0;
+  const { begin, omgeving } = opzet(["router-weg", "niet-verbonden", "alles-goed"], {
+    // Verbreken lukt, opnieuw verbinden niet.
+    doe: async () => {
+      if (++opdrachten === 2) throw new Error("connect mislukt");
+    },
+  });
+  const na = await losOp(begin, omgeving);
+  // De app ziet dat de laptop nu niet verbonden is en verbindt vanzelf met het bekende netwerk.
+  assert.deepEqual(kort(na.gedaan), ["opnieuw-verbinden: mislukt", "bekend-netwerk: hielp"]);
+  assert.equal(na.uitkomst.oorzaak, "alles-goed");
+});

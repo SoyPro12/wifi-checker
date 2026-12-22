@@ -234,7 +234,9 @@ export function diagnose(m: Meting): Uitkomst {
       herstel: opKabel ? (liefstWifi ? ["open-wifi"] : []) : ["opnieuw-verbinden", "open-wifi"],
     });
   }
-  const routerAntwoordt = !!m.routerPing?.ms.length;
+  const routerAntwoordt = !!m.routerPing?.ms.length || m.routerTcp === true;
+  // Kon geen van beide tests lopen, dan weet de app niet of de router zwijgt. Dan verbreekt ze ook niets uit zichzelf.
+  const routerGetest = (m.routerPing?.verstuurd ?? 0) > 0 || m.routerTcp === false;
   // Een aanmeldpagina of werkende DNS bewijst ook dat er verkeer door de router gaat.
   const verkeerDoorRouter = werktInternet || !!bereik?.dnsOpenbaar || bereik?.http === "anders";
   if (!routerAntwoordt && !verkeerDoorRouter && !vpn && !opMobiel) {
@@ -260,7 +262,7 @@ export function diagnose(m: Meting): Uitkomst {
         "Werkt het op andere toestellen wel, dan zit het probleem in je laptop. Herstart die dan.",
       ],
       herstel: opKabel ? [] : ["opnieuw-verbinden", "adapter-herstarten"],
-      zonderVerkeer: true,
+      ...(routerGetest ? { zonderVerkeer: true as const } : {}),
     });
   }
   const routerMs = mediaan(m.routerPing?.ms ?? []);

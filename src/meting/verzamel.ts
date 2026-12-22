@@ -1,7 +1,7 @@
 // Voegt de losse metingen samen. Trekt geen conclusies: dat doen diagnose.ts en advies.ts.
 import type { Interface, Meting, Netwerk, OptimaliseerMeting, PingReeks, Scan, WindowsStand } from "../types.ts";
 import { kiesVerbinding } from "../verbinding.ts";
-import { dnsTijd, type Doelen, INTERNET, meetBereik } from "./bereik.ts";
+import { dnsTijd, type Doelen, INTERNET, leeft, meetBereik } from "./bereik.ts";
 import { blokVan, isGeweigerd, kanaalVanFrequentie, leesInterface } from "./netsh.ts";
 import { netsh, script } from "./powershell.ts";
 import { meetSnelheid } from "./snelheid.ts";
@@ -164,10 +164,12 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
   }
 
   const dns = [...new Set([vpn, drager].flatMap((i) => i?.dns ?? []))];
-  const [wlan, pings, bereik] = await Promise.all([
+  const [wlan, pings, bereik, routerTcp] = await Promise.all([
     wifi?.actief ? netsh("wlan", "show", "interfaces") : "",
     pingenOfNiets(router ? [router, PING_DOEL] : [PING_DOEL], 10, 200),
     meetBereik(dns, windows.proxy, doelen),
+    // Een IPv6-adres dat alleen binnen het eigen netwerk geldt, is zonder de naam van de adapter niet te bereiken.
+    router && !router.includes(":") ? leeft(router) : null,
   ]);
   return {
     windows,
@@ -175,6 +177,7 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
     locatieGeweigerd: isGeweigerd(wlan),
     bekendInBereik: null,
     routerPing: (router && pings[router]) || null,
+    routerTcp,
     internetPing: pings[PING_DOEL] ?? null,
     bereik,
   };

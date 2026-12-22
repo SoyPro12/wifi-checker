@@ -11,7 +11,7 @@ import { diagnose } from "./diagnose.ts";
 import { HERSTEL, herstel, isHerstelId, type Uitvoerder, uitvoerder } from "./herstel.ts";
 import type { Voortgang } from "./meting/verzamel.ts";
 import { type Gedaan, type Gevraagd, losOp, type Omgeving, type Stand } from "./oplossen.ts";
-import { maakPlan, vraagVoor } from "./plan.ts";
+import { maakPlan, type Vraag, vraagVoor } from "./plan.ts";
 import type { HerstelId, Meting, OptimaliseerMeting, Uitkomst } from "./types.ts";
 
 export interface Bron {
@@ -87,8 +87,32 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
   /** De meting waar het advies van 'Sneller maken' op steunt. null zolang het scherm een controle toont. */
   let gemeten: Meting | null = null;
   let probleem: Probleem | null = null;
-  /** Alleen deze stappen voert de server uit: wat het scherm nu als vraag of knop toont. */
-  let aangeboden = new Set<HerstelId>();
+  /**
+   * Alleen deze stappen voert de server uit: wat het scherm nu als vraag of knop toont. Bij elke stap staan de
+   * volgnummers waaruit de gebruiker mag kiezen. Zonder keuze is die lijst leeg.
+   */
+  let aangeboden = new Map<HerstelId, number[]>();
+  /** Telt mee met elk nieuw scherm. Een klik op een ouder scherm, bijvoorbeeld in een tweede venster, valt zo af. */
+  let ronde = 0;
+  /** Een ingrijpende stap komt alleen als vraag op het scherm, een veilige of een venster van Windows als knop. */
+  function biedAan(vragen: Vraag[], knopIds: Iterable<HerstelId> = []) {
+    ronde++;
+    aangeboden = new Map([...knopIds].map((id) => [id, []]));
+    for (const v of vragen)
+      aangeboden.set(
+        v.id,
+        v.antwoorden.flatMap((a) => (a.keuze === undefined ? [] : [a.keuze])),
+      );
+  }
+  /** De stap bij een opmerking: een venster als knop, al het andere als vraag met de gevolgen erbij. */
+  const bijOpmerking = (tekst: string, id: HerstelId | undefined, meting: Meting) => {
+    const kan = id !== undefined && !!HERSTEL[id].opdrachten(meting);
+    return {
+      tekst,
+      knoppen: knoppen(kan && HERSTEL[id].venster ? [id] : []),
+      vraag: kan && !HERSTEL[id].venster ? vraagVoor(id, meting) : null,
+    };
+  };
   /** Instellingen die de app veranderde, met de stap die ze terugzet. Blijft staan tot de app sluit. */
   const terugTeZetten = new Map<HerstelId, string>();
   let bezig = false;
@@ -108,22 +132,24 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
   /** De uitkomst zoals het scherm hem nodig heeft: met het plan, het logboek en de tekst van de knoppen. */
   function alsScherm({ meting, uitkomst: u }: Stand, p: Probleem) {
     const plan = maakPlan(u, meting, p.geprobeerd);
-    const opmerkingen = u.opmerkingen.map((o) => ({ tekst: o.tekst, knoppen: knoppen(o.herstel ? [o.herstel] : []) }));
+    const opmerkingen = u.opmerkingen.map((o) => bijOpmerking(o.tekst, o.herstel, meting));
     for (const [terug, tekst] of terugTeZetten) {
-      if (!u.opmerkingen.some((o) => o.herstel === terug)) opmerkingen.push({ tekst, knoppen: knoppen([terug]) });
+      // Staat dezelfde stap al bij het plan of bij een opmerking, dan hoeft hij er geen tweede keer te staan.
+      const staatEr = plan.vragen.some((v) => v.id === terug) || u.opmerkingen.some((o) => o.herstel === terug);
+      if (!staatEr) opmerkingen.push(bijOpmerking(tekst, terug, meting));
     }
     const lijst = [...plan.opnieuw, ...plan.zelf];
-    aangeboden = new Set([
-      ...plan.vragen.map((v) => v.id),
-      ...lijst,
-      ...opmerkingen.flatMap((o) => o.knoppen.map((k) => k.id)),
-    ]);
+    biedAan(
+      [...plan.vragen, ...opmerkingen.flatMap((o) => (o.vraag ? [o.vraag] : []))],
+      [...lijst, ...opmerkingen.flatMap((o) => o.knoppen.map((k) => k.id))],
+    );
     const opgelost = u.status === "goed" && p.gedaan.some((g) => g.effect === "hielp");
     return {
+      ronde,
       oorzaak: u.oorzaak,
       status: u.status,
       titel: opgelost ? "Je verbinding werkt weer" : u.titel,
-      uitleg: opgelost ? "De app heeft de storing opgelost. Hieronder staat wat ze gedaan heeft." : u.uitleg,
+      uitleg: opgelost ? "De app vond een storing en heeft ze opgelost." : u.uitleg,
       stappen: u.stappen,
       schakels: u.schakels,
       gevonden: p.gedaan.length && p.gevonden !== u.titel ? p.gevonden : null,
@@ -181,8 +207,12 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
       let stap: { id: HerstelId; keuze?: number } | null = null;
       if (pad === "/api/herstel") {
         const { id, keuze } = invoer;
-        const geldig = keuze === undefined || (Number.isInteger(keuze) && (keuze as number) >= 0);
-        if (!isHerstelId(id) || !laatste || !aangeboden.has(id) || !geldig) return weiger(400, "Onbekende stap.");
+        // Het volgnummer van een netwerk geldt alleen voor het scherm waarop het stond.
+        if (invoer.ronde !== ronde) return weiger(409, "Dit scherm is niet meer actueel. Controleer opnieuw.");
+        const keuzes = isHerstelId(id) && laatste ? aangeboden.get(id) : undefined;
+        // Bij een keuze tussen netwerken hoort precies een van de getoonde volgnummers, anders geen.
+        const geldig = keuzes?.length ? keuzes.includes(keuze as number) : keuze === undefined;
+        if (!isHerstelId(id) || !laatste || !keuzes || !geldig) return weiger(400, "Onbekende stap.");
         stap = { id, ...(keuze === undefined ? {} : { keuze: keuze as number }) };
         if (HERSTEL[id].venster) {
           const { tekst } = await herstel(id, laatste, doe);
@@ -234,8 +264,12 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
             }
             // Wie terugzet, vergelijkt met de stand van net ervoor.
             gemeten = na.meting;
-            const terug = gedaan.terug ? knoppen([gedaan.terug])[0] : undefined;
-            if (terug) aangeboden.add(terug.id);
+            // Terugzetten is zelf ook ingrijpend, dus ook dat komt als vraag.
+            const terug =
+              gedaan.terug && HERSTEL[gedaan.terug].opdrachten(na.meting)
+                ? vraagVoor(gedaan.terug, na.meting)
+                : undefined;
+            if (terug) aangeboden.set(terug.id, []);
             stuur({ resultaat: { ...watVeranderde(stap.id, voor, na.meting, gedaan.tekst), terug } });
           } else {
             stuur({ resultaat: { tekst: gedaan?.tekst ?? "Dat lukte niet.", hielp: false } });
@@ -250,7 +284,7 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
           await losOpEnToon(begin, p, { ...stap, oordeel });
         } else {
           gemeten = null;
-          aangeboden = new Set();
+          biedAan([]);
           const meting = (laatste = await bron.meet(voortgang));
           const begin: Stand = { meting, uitkomst: diagnose(meting) };
           // Dezelfde storing als bij de vorige controle? Dan herhaalt de app niet wat toen niet hielp.
@@ -274,11 +308,15 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
                 knoppen: knoppen(kan && HERSTEL[id].venster ? [id] : []),
               };
             });
-            aangeboden = new Set(
-              tips.flatMap((tip) => [...(tip.vraag ? [tip.vraag.id] : []), ...tip.knoppen.map((k) => k.id)]),
+            biedAan(
+              tips.flatMap((tip) => (tip.vraag ? [tip.vraag] : [])),
+              [
+                ...tips.flatMap((tip) => tip.knoppen.map((k) => k.id)),
+                ...(o.scan.status === "geweigerd" ? (["open-locatie"] as const) : []),
+              ],
             );
-            if (o.scan.status === "geweigerd") aangeboden.add("open-locatie");
             stuur({
+              ronde,
               advies: { ...a, tips },
               snelheid: o.snelheid,
               rust: o.meting.internetPing,
@@ -289,6 +327,8 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
         }
       } catch (fout) {
         console.error(fout);
+        // Na een fout toont het scherm geen stappen meer, dus voert de server er ook geen meer uit.
+        biedAan([]);
         stuur({ fout: "De meting is mislukt. Probeer het nog eens, of herstart de app." });
       }
       antwoord.end();
@@ -296,7 +336,8 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
       bezig = false;
     }
   });
-  return server;
+  /** Loopt er nog een meting of een herstelstap? Dan mag de app niet stoppen, ook niet als het venster dicht is. */
+  return Object.assign(server, { isBezig: () => bezig });
 }
 
 /**

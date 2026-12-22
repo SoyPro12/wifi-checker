@@ -3,7 +3,7 @@ import dgram from "node:dgram";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { type Doelen, dnsVia, leesProxy, meetBereik } from "../src/meting/bereik.ts";
+import { type Doelen, dnsVia, leeft, leesProxy, meetBereik } from "../src/meting/bereik.ts";
 import { blokVan, isGeweigerd, kanaalVanFrequentie, leesInterface } from "../src/meting/netsh.ts";
 import { meetSnelheid } from "../src/meting/snelheid.ts";
 import { leesScan, leesStand, type RuweStand } from "../src/meting/verzamel.ts";
@@ -412,4 +412,16 @@ test("Windows-stand: met de hand ingestelde DNS-servers komen mee per adapter", 
     s.interfaces.map((i) => i.dnsVast),
     [true, ...s.interfaces.slice(1).map(() => false)],
   );
+});
+
+test("leeft: een verbinding die lukt of geweigerd wordt bewijst dat het toestel er is, stilte niet", async (t) => {
+  const poort = await luister(
+    t,
+    net.createServer((s) => s.destroy()),
+  );
+  assert.equal(await leeft("127.0.0.1", [poort], 500), true);
+  assert.equal(await leeft("127.0.0.1", [await dichtePoort()], 500), true, "geweigerd is ook een antwoord");
+  assert.equal(await leeft("127.0.0.1", [await dichtePoort(), poort], 500), true);
+  // 192.0.2.1 is een documentatie-adres waar niets op antwoordt.
+  assert.equal(await leeft("192.0.2.1", [80], 300), false);
 });

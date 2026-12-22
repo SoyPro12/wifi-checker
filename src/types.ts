@@ -99,6 +99,11 @@ export interface Meting {
   /** De bekende netwerken in de buurt die geen wachtwoord hebben. */
   onbeveiligd?: string[];
   routerPing: PingReeks | null;
+  /**
+   * Reageert de router op een verbinding, ook al is het met een weigering? Een tweede bewijs naast ping,
+   * want sommige routers negeren ping. null of afwezig: niet gemeten.
+   */
+  routerTcp?: boolean | null;
   internetPing: PingReeks | null;
   bereik: Bereik | null;
 }

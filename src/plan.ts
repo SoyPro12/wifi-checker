@@ -1,7 +1,8 @@
 // Van uitkomst naar plan: wat mag de app vanzelf doen, wat vraagt ze eerst, en wat doet de gebruiker zelf?
 // Pure functies: ze lezen niets uit en voeren niets uit. De grens staat in docs/specs/app.md onder "Zelf oplossen".
-import { HERSTEL } from "./herstel.ts";
+import { DNS_OPENBAAR, HERSTEL } from "./herstel.ts";
 import type { HerstelId, Meting, Uitkomst } from "./types.ts";
+import { kiesVerbinding } from "./verbinding.ts";
 
 /** "zelf": de app opent hoogstens een venster van Windows, en alleen na een klik. */
 export type Wijze = "vanzelf" | "vragen" | "zelf";
@@ -13,6 +14,8 @@ export interface Vraag {
   gevolgen: string[];
   /** Eén antwoord bij een gewone vraag, meerdere bij een keuze tussen netwerken. "Nee" voegt het scherm toe. */
   antwoorden: { tekst: string; keuze?: number }[];
+  /** De app deed dit bij deze storing al eens, na een ja. Nog eens kan, maar opnieuw alleen na een ja. */
+  eerder?: true;
 }
 
 export interface Plan {
@@ -22,7 +25,7 @@ export interface Plan {
   vragen: Vraag[];
   /** Vensters van Windows waarin de gebruiker het zelf regelt. */
   zelf: HerstelId[];
-  /** Al geprobeerd bij deze oorzaak. Nog eens proberen kan met een knop. */
+  /** Veilige stappen die bij deze oorzaak al liepen. De app herhaalt ze niet uit zichzelf, de gebruiker kan het met een knop. */
   opnieuw: HerstelId[];
 }
 
@@ -73,7 +76,17 @@ export function vraagVoor(id: HerstelId, m: Meting): Vraag {
       antwoorden: [JA],
     };
   }
-  const gevolgen = [stap.gevolg, stap.verbreekt ? VERBREEKT : undefined, stap.beheerder ? BEHEERDER : undefined];
+  // Wie zijn eigen servers kwijtraakt, moet ze kunnen overschrijven: de app bewaart ze niet.
+  // De servers die de app zelf instelde, hoeft niemand te noteren.
+  const vanDeApp = [...DNS_OPENBAAR.ipv4, ...DNS_OPENBAAR.ipv6];
+  const ingesteld = id === "dns-automatisch" ? (kiesVerbinding(m.windows).drager?.dns ?? []) : [];
+  const dns = ingesteld.every((server) => vanDeApp.includes(server)) ? [] : ingesteld;
+  const gevolgen = [
+    stap.gevolg,
+    dns.length ? `Nu ingesteld: ${dns.join(", ")}. Schrijf ze op als je ze later terug wil.` : undefined,
+    stap.verbreekt ? VERBREEKT : undefined,
+    stap.beheerder ? BEHEERDER : undefined,
+  ];
   return {
     id,
     vraag: stap.vraag ?? `${stap.knop}?`,
@@ -82,16 +95,20 @@ export function vraagVoor(id: HerstelId, m: Meting): Vraag {
   };
 }
 
-/** `geprobeerd`: stappen die bij deze oorzaak al gelopen hebben. De app herhaalt ze niet uit zichzelf. */
+/**
+ * `geprobeerd`: stappen die bij deze oorzaak al gelopen hebben. De app herhaalt ze niet uit zichzelf.
+ * Een ingrijpende stap blijft ook daarna een vraag: elke keer dat hij loopt, zegt de gebruiker eerst ja.
+ */
 export function maakPlan(u: Uitkomst, m: Meting, geprobeerd: ReadonlySet<HerstelId> = new Set()): Plan {
   const plan: Plan = { vanzelf: [], vragen: [], zelf: [], opnieuw: [] };
   for (const id of u.herstel) {
     if (!HERSTEL[id].opdrachten(m)) continue;
     const hoe = wijze(id, m, u.zonderVerkeer);
     if (hoe === "zelf") plan.zelf.push(id);
+    else if (hoe === "vragen")
+      plan.vragen.push({ ...vraagVoor(id, m), ...(geprobeerd.has(id) ? { eerder: true } : {}) });
     else if (geprobeerd.has(id)) plan.opnieuw.push(id);
-    else if (hoe === "vanzelf") plan.vanzelf.push(id);
-    else plan.vragen.push(vraagVoor(id, m));
+    else plan.vanzelf.push(id);
   }
   return plan;
 }

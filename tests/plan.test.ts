@@ -111,12 +111,47 @@ test("een geblokkeerde wifi kan de app niet aanzetten, dus dat biedt ze niet aan
   assert.deepEqual(plan.zelf, ["open-vliegtuigstand", "open-wifi"]);
 });
 
-test("een stap die al geprobeerd is, wordt een knop om het nog eens te proberen", () => {
+test("al geprobeerd: een veilige stap wordt een knop, een ingrijpende blijft een vraag", () => {
   const m = metingen["router-weg"]();
   const plan = maakPlan(diagnose(m), m, new Set<HerstelId>(["opnieuw-verbinden", "adapter-herstarten"]));
   assert.deepEqual(plan.vanzelf, []);
-  assert.deepEqual(plan.vragen, []);
-  assert.deepEqual(plan.opnieuw, ["opnieuw-verbinden", "adapter-herstarten"]);
+  assert.deepEqual(plan.opnieuw, ["opnieuw-verbinden"]);
+  assert.deepEqual(
+    plan.vragen.map((v) => [v.id, v.eerder]),
+    [["adapter-herstarten", true]],
+  );
+});
+
+test("al geprobeerd verbinden: bij een open netwerk of een keuze komt de vraag terug, geen knop", () => {
+  const geprobeerd = new Set<HerstelId>(["bekend-netwerk"]);
+  const open = metingen["niet-verbonden"]();
+  open.onbeveiligd = ["Voorbeeldnetwerk"];
+  const keuze = metingen["niet-verbonden"]();
+  keuze.bekendInBereik = ["Voorbeeld-gast", "Voorbeeldnetwerk"];
+  for (const m of [open, keuze]) {
+    const plan = maakPlan(diagnose(m), m, geprobeerd);
+    assert.deepEqual(plan.opnieuw, []);
+    assert.deepEqual(ids(plan.vragen), ["bekend-netwerk"]);
+  }
+});
+
+test("alleen deze drie stappen kunnen ooit vanzelf lopen", () => {
+  // Een nieuwe stap zonder kenmerken zou vanzelf lopen. Deze lijst dwingt dan een bewuste keuze af.
+  const kanVanzelf = (Object.keys(HERSTEL) as HerstelId[]).filter((id) =>
+    [true, false].some((zonderVerkeer) =>
+      Object.values(metingen).some((maak) => wijze(id, maak(), zonderVerkeer) === "vanzelf"),
+    ),
+  );
+  assert.deepEqual(kanVanzelf.sort(), ["bekend-netwerk", "dns-legen", "opnieuw-verbinden"]);
+});
+
+test("DNS terug op automatisch: de vraag noemt de servers die verdwijnen", () => {
+  const m = gezond();
+  Object.assign(m.windows.interfaces[0]!, { dnsVast: true, dns: ["203.0.113.5", "203.0.113.6"] });
+  assert.ok(vraagVoor("dns-automatisch", m).gevolgen.some((g) => /203\.0\.113\.5, 203\.0\.113\.6/.test(g)));
+  // Wat de app zelf instelde, hoeft niemand op te schrijven.
+  m.windows.interfaces[0]!.dns = ["1.1.1.1", "8.8.8.8"];
+  assert.ok(!vraagVoor("dns-automatisch", m).gevolgen.some((g) => /Schrijf/.test(g)));
 });
 
 test("zonder gegevens voor een stap staat hij niet in het plan", () => {

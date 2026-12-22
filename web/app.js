@@ -5,12 +5,12 @@ import { omgeving } from "./grafiek.js";
 /** @typedef {import("../src/types.ts").PingReeks} PingReeks */
 /** @typedef {{ id: string, knop: string, venster: boolean }} Knop */
 /** @typedef {{ id: string, naam: string, status: string, detail: string }} Schakel */
-/** @typedef {{ id: string, vraag: string, gevolgen: string[], antwoorden: { tekst: string, keuze?: number }[] }} Vraag */
+/** @typedef {{ id: string, vraag: string, gevolgen: string[], antwoorden: { tekst: string, keuze?: number }[], eerder?: boolean }} Vraag */
 /** @typedef {{ id: string, knop: string, tekst: string, effect: "hielp" | "hielp-niet" | "mislukt" | "gedaan" }} Gedaan */
 /** @typedef {{ titel: string, status: string, schakels: Schakel[], bezig: string }} Poging */
-/** @typedef {{ status: string, titel: string, uitleg: string, stappen: string[], schakels: Schakel[], gevonden: string | null, gedaan: Gedaan[], vragen: Vraag[], knoppen: Knop[], opmerkingen: { tekst: string, knoppen: Knop[] }[] }} Uitkomst */
+/** @typedef {{ ronde: number, status: string, titel: string, uitleg: string, stappen: string[], schakels: Schakel[], gevonden: string | null, gedaan: Gedaan[], vragen: Vraag[], knoppen: Knop[], opmerkingen: { tekst: string, knoppen: Knop[], vraag: Vraag | null }[] }} Uitkomst */
 /** @typedef {{ id: string, winst: "groot" | "klein", titel: string, waarom: string, stappen: string[], vraag: Vraag | null, knoppen: Knop[] }} Tip */
-/** @typedef {{ tekst: string, hielp: boolean | null, terug?: Knop }} Resultaat */
+/** @typedef {{ tekst: string, hielp: boolean | null, terug?: Vraag }} Resultaat */
 /** @typedef {{ advies: { rem: { titel: string, uitleg: string }, tips: Tip[] }, snelheid: import("../src/types.ts").Snelheid, rust: PingReeks | null, scan: import("../src/types.ts").Scan }} Optimalisatie */
 
 /** @param {string} id */
@@ -100,9 +100,15 @@ function toonFout(tekst) {
   toonKop("stuk", "De meting lukte niet", tekst);
 }
 
+/**
+ * Het nummer van het scherm dat de server het laatst stuurde. Het gaat mee met elke stap, zodat de server een klik
+ * op een verouderd scherm kan weigeren.
+ */
+let ronde = 0;
+
 /** Leest de eerste regel van een kort antwoord. @param {string} id */
 async function openVenster(id) {
-  const antwoord = await fetch("/api/herstel", { method: "POST", body: JSON.stringify({ id }) });
+  const antwoord = await fetch("/api/herstel", { method: "POST", body: JSON.stringify({ id, ronde }) });
   const r = JSON.parse((await antwoord.text()).split("\n")[0] ?? "{}");
   return r.melding ?? r.fout ?? "";
 }
@@ -144,7 +150,7 @@ function opRegel(r) {
 const voerUit = (id, keuze) =>
   meet(async () => {
     toonKop("rust", "De app is bezig", "Daarna meet ze opnieuw of het geholpen heeft.");
-    await vraag("/api/herstel", { id, keuze }, opRegel);
+    await vraag("/api/herstel", { id, keuze, ronde }, opRegel);
   });
 
 /** Wat er gevonden is en wat de app nu doet. @param {Poging} p */
@@ -185,6 +191,7 @@ function logboek(u) {
  */
 function vraagkaart(v, opJa, opNee = () => {}) {
   const kaart = el("article", { class: "vraag" }, el("h3", {}, v.vraag));
+  if (v.eerder) kaart.append(el("p", { class: "uitleg" }, "De app deed dit al een keer. Nog eens kan."));
   if (v.gevolgen.length) kaart.append(el("ul", { class: "gevolgen" }, ...v.gevolgen.map((g) => el("li", {}, g))));
   const nee = el(
     "button",
@@ -212,6 +219,7 @@ function vraagkaart(v, opJa, opNee = () => {}) {
 
 /** @param {Uitkomst} u */
 function toonUitkomst(u) {
+  ronde = u.ronde;
   toonKop(u.status, u.titel, u.uitleg);
   beeld.replaceChildren(kabel(u.schakels));
   start.textContent = "Controleer opnieuw";
@@ -259,7 +267,11 @@ function toonUitkomst(u) {
   }
   inhoud.append(melding);
   for (const o of u.opmerkingen) {
-    inhoud.append(el("section", { class: "opmerking" }, el("p", {}, o.tekst), knoppenrij(o.knoppen, melding)));
+    const deel = el("section", { class: "opmerking" }, el("p", {}, o.tekst), knoppenrij(o.knoppen, melding));
+    // Ook hier start een ingrijpende stap pas na een ja, met de gevolgen erbij.
+    const { vraag: v } = o;
+    if (v) deel.append(vraagkaart(v, (keuze) => voerUit(v.id, keuze)));
+    inhoud.append(deel);
   }
 }
 
@@ -323,7 +335,7 @@ function verbetervraag(v) {
     /** @type {Uitkomst | undefined} */
     let storing;
     try {
-      await vraag("/api/herstel", { id }, (r) => {
+      await vraag("/api/herstel", { id, ronde }, (r) => {
         if (r.poging)
           plek.replaceChildren(
             el("p", { class: "melding", role: "status" }, `${r.poging.bezig} Daarna meet ze opnieuw.`),
@@ -349,19 +361,16 @@ function verbetervraag(v) {
     const tekst = el("p", { class: "melding", role: "status" }, r.tekst);
     if (r.hielp !== null) tekst.prepend(el("strong", {}, r.hielp ? "Dat hielp. " : "Dat hielp niet. "));
     plek.replaceChildren(tekst);
-    if (r.terug) {
-      const { id, knop } = r.terug;
-      const terug = el("button", { type: "button", class: "knop" }, knop);
-      terug.addEventListener("click", () => doe(id));
-      plek.append(el("div", { class: "knoppen" }, terug));
-    }
+    const { terug } = r;
+    if (terug) plek.append(vraagkaart(terug, () => doe(terug.id)));
   };
   plek.append(vraagkaart(v, () => doe(v.id)));
   return plek;
 }
 
-/** @param {Optimalisatie} r */
-function toonAdvies({ advies, snelheid, rust, scan }) {
+/** @param {Optimalisatie & { ronde: number }} r */
+function toonAdvies({ advies, snelheid, rust, scan, ronde: nieuw }) {
+  ronde = nieuw;
   toonKop("rust", advies.rem.titel, advies.rem.uitleg);
   start.textContent = "Meet opnieuw";
   const toen = vorige();

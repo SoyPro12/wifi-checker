@@ -292,6 +292,15 @@ main section + section {
   max-width: 68ch;
   color: var(--zacht);
 }
+/* Een vraag bij een opmerking is bijzaak: een dunne rand in plaats van het kader van de hoofdvraag. */
+.opmerking .vraag {
+  margin-top: 12px;
+  border: 1px solid var(--lijn);
+}
+.opmerking .vraag h3 {
+  font-size: 17px;
+  color: var(--inkt);
+}
 .opmerking .knoppen {
   margin-top: 10px;
 }

@@ -48,6 +48,25 @@ export function tcp(adres: string, poort: number, limiet = LIMIET): Promise<numb
   });
 }
 
+/**
+ * Leeft dit toestel? Een verbinding die lukt bewijst het, een verbinding die geweigerd wordt ook: dan antwoordde
+ * het toestel zelf. Alleen stilte op elke poort telt als nee. Bedoeld voor de router, die ping soms negeert.
+ */
+export function leeft(adres: string, poorten = [53, 80, 443], limiet = 1500): Promise<boolean> {
+  const poging = (poort: number) =>
+    new Promise<boolean>((klaar) => {
+      const socket = net.connect({ host: adres, port: poort });
+      const einde = (ja: boolean) => {
+        socket.destroy();
+        klaar(ja);
+      };
+      socket.setTimeout(limiet, () => einde(false));
+      socket.once("connect", () => einde(true));
+      socket.once("error", (fout: NodeJS.ErrnoException) => einde(fout.code === "ECONNREFUSED"));
+    });
+  return Promise.all(poorten.map(poging)).then((antwoorden) => antwoorden.includes(true));
+}
+
 /** Vraagt de naam rechtstreeks aan deze servers, dus zonder het DNS-geheugen van Windows. */
 export async function dnsVia(servers: string[], naam: string): Promise<number | null> {
   const pogingen = servers.map(async (server) => {

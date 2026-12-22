@@ -77,7 +77,12 @@ const poort = Number(opties.poort);
 let sluiten: NodeJS.Timeout | undefined;
 const sluitOver = (ms: number) => {
   clearTimeout(sluiten);
-  if (!opties["geen-venster"]) sluiten = setTimeout(() => process.exit(0), ms);
+  if (opties["geen-venster"]) return;
+  sluiten = setTimeout(() => {
+    // Midden in een herstelstap stoppen kan de wifi verbroken achterlaten. Wacht dan tot de stap klaar is.
+    if (server.isBezig()) sluitOver(2000);
+    else process.exit(0);
+  }, ms);
 };
 const server = maakServer(
   opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden, meetDns },

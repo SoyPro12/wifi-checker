@@ -39,15 +39,16 @@ async function opzet(t: TestContext, meting: () => Meting = metingen["alles-goed
       v.end(tekst);
     });
   const eigen = { origin: `http://127.0.0.1:${port}` };
+  /** Het nummer van het laatste scherm. Een herstelstap stuurt het mee, zoals de pagina doet. */
+  let ronde: number | undefined;
   const post = async (pad: string, x: object = {}) => {
-    const r = await vraag(pad, eigen, JSON.stringify(x));
-    return {
-      code: r.code,
-      regels: r.tekst
-        .trim()
-        .split("\n")
-        .map((l) => JSON.parse(l)),
-    };
+    const r = await vraag(pad, eigen, JSON.stringify(pad === "/api/herstel" ? { ronde, ...x } : x));
+    const regels = r.tekst
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    for (const regel of regels) ronde = regel.uitkomst?.ronde ?? regel.ronde ?? ronde;
+    return { code: r.code, regels };
   };
   return { vraag, post, eigen, gedaan, port, aantalSnelheden: () => snelheden };
 }
@@ -132,7 +133,8 @@ test("controle: zonder storing doet de app niets", async (t) => {
 
 test("herstel: alleen wat het scherm aanbiedt, en pas na een controle", async (t) => {
   const { post, gedaan } = await opzet(t, metingen["dns-eigen"]);
-  assert.equal((await post("/api/herstel", { id: "dns-openbaar" })).code, 400);
+  assert.equal((await post("/api/herstel", { id: "dns-openbaar" })).code, 409, "er is nog geen scherm");
+  assert.equal((await post("/api/herstel", { id: "dns-openbaar", ronde: 0 })).code, 400, "en nog geen meting");
   await post("/api/controle");
   const vanzelf = gedaan.length;
   assert.equal((await post("/api/herstel", { id: "iets-anders" })).code, 400);
@@ -166,12 +168,14 @@ test("herstel: wat de app blijvend veranderde, is terug te zetten tot de app slu
   const { post, gedaan } = await opzet(t, reeks("dns-eigen", "dns-eigen", "alles-goed"));
   await post("/api/controle");
   const na = (await post("/api/herstel", { id: "dns-openbaar" })).regels.at(-1).uitkomst;
-  const terug = { id: "dns-automatisch", knop: "DNS terug op automatisch", venster: false };
-  assert.deepEqual(na.opmerkingen.at(-1).knoppen, [terug]);
+  // Terugzetten vraagt ook beheerdersrechten, dus ook dat is een vraag en geen knop.
+  assert.deepEqual(na.opmerkingen.at(-1).knoppen, []);
+  assert.equal(na.opmerkingen.at(-1).vraag.id, "dns-automatisch");
+  assert.ok(na.opmerkingen.at(-1).vraag.gevolgen.some((g: string) => /beheerdersrechten/.test(g)));
   // Ook na een nieuwe controle, waarbij het logboek van de storing weg is.
   const later = (await post("/api/controle")).regels.at(-1).uitkomst;
   assert.deepEqual(later.gedaan, []);
-  assert.deepEqual(later.opmerkingen.at(-1).knoppen, [terug]);
+  assert.equal(later.opmerkingen.at(-1).vraag.id, "dns-automatisch");
 
   const u = (await post("/api/herstel", { id: "dns-automatisch" })).regels.at(-1).uitkomst;
   assert.deepEqual(
@@ -207,7 +211,8 @@ test("herstel: bij meerdere bekende netwerken kiest de gebruiker, met een volgnu
     { tekst: "Voorbeeldnetwerk", keuze: 0 },
     { tekst: "Voorbeeld-gast", keuze: 1 },
   ]);
-  for (const keuze of [-1, 1.5, "1", null]) {
+  // Zonder volgnummer zou de app zelf het eerste netwerk kiezen. Dat mag niet.
+  for (const keuze of [undefined, 2, -1, 1.5, "1", null]) {
     assert.equal((await post("/api/herstel", { id: "bekend-netwerk", keuze })).code, 400, String(keuze));
   }
   const na = (await post("/api/herstel", { id: "bekend-netwerk", keuze: 1 })).regels.at(-1).uitkomst;
@@ -235,6 +240,62 @@ test("opnieuw controleren herhaalt niet wat bij dezelfde storing al niet hielp",
   const derde = (await post("/api/herstel", { id: "opnieuw-verbinden" })).regels.at(-1).uitkomst;
   assert.equal(gedaan.length, 4);
   assert.equal(derde.gedaan.at(-1).gevraagd, true);
+});
+
+test("een ingrijpende stap blijft een vraag, ook als hij al eens liep", async (t) => {
+  const { post, gedaan } = await opzet(t, metingen["router-weg"]);
+  await post("/api/controle");
+  const u = (await post("/api/herstel", { id: "adapter-herstarten" })).regels.at(-1).uitkomst;
+  assert.equal(gedaan.length, 3);
+  assert.deepEqual(
+    u.vragen.map((v: { id: string; eerder?: boolean }) => [v.id, v.eerder]),
+    [["adapter-herstarten", true]],
+  );
+  assert.ok(!u.knoppen.some((k: { id: string }) => k.id === "adapter-herstarten"), "geen knop die de vraag overslaat");
+});
+
+test("een klik op een verouderd scherm doet niets", async (t) => {
+  let keer = 0;
+  const { post, gedaan } = await opzet(t, () => {
+    const m = metingen["niet-verbonden"]();
+    // Het tweede scherm toont de netwerken in een andere volgorde, zoals na een nieuwe scan in een tweede venster.
+    m.bekendInBereik = keer++ === 0 ? ["Voorbeeldnetwerk", "Voorbeeld-gast"] : ["Voorbeeld-gast", "Voorbeeldnetwerk"];
+    return m;
+  });
+  const oud = (await post("/api/controle")).regels.at(-1).uitkomst;
+  const nieuw = (await post("/api/controle")).regels.at(-1).uitkomst;
+  assert.ok(nieuw.ronde > oud.ronde);
+  assert.equal((await post("/api/herstel", { id: "bekend-netwerk", keuze: 0, ronde: oud.ronde })).code, 409);
+  assert.equal((await post("/api/herstel", { id: "bekend-netwerk", keuze: 0, ronde: undefined })).code, 409);
+  assert.equal(gedaan.length, 0);
+});
+
+test("voor geen enkele storing voert de controle uit zichzelf iets ingrijpends uit", async (t) => {
+  const VEILIG = /^(wlan (dis)?connect|.*Clear-DnsClientCache)$/;
+  for (const [naam, maak] of Object.entries(metingen)) {
+    const { post, gedaan } = await opzet(t, maak);
+    await post("/api/controle");
+    await post("/api/controle");
+    for (const o of gedaan) {
+      const wat = o.programma.endsWith("netsh.exe") ? o.args.slice(0, 2).join(" ") : ontcijfer(o);
+      assert.match(wat, VEILIG, `${naam}: ${wat}`);
+      assert.doesNotMatch(wat, /RunAs|Set-|Enable-|Restart-|Start-/, naam);
+    }
+  }
+});
+
+test("mislukt de meting na een stap, dan staat de stap toch in het logboek, met de weg terug", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let keer = 0;
+  const { post } = await opzet(t, () => {
+    if (keer++ === 1) throw new Error("windows.ps1 liep uit de tijd");
+    return metingen.proxy();
+  });
+  await post("/api/controle");
+  const u = (await post("/api/herstel", { id: "proxy-uitzetten" })).regels.at(-1).uitkomst;
+  assert.match(u.gedaan.at(-1).tekst, /De proxy staat uit\..* De meting daarna mislukte/);
+  assert.equal(u.opmerkingen.at(-1).vraag.id, "proxy-aanzetten");
+  assert.equal((await post("/api/herstel", { id: "proxy-aanzetten" })).code, 200);
 });
 
 test("een andere storing begint met een schone lei", async (t) => {
@@ -326,7 +387,8 @@ test("sneller maken: een snellere DNS-server na een ja, met de tijd ervoor en er
   const { resultaat } = (await post("/api/herstel", { id: "dns-openbaar" })).regels.at(-1);
   assert.equal(resultaat.hielp, true);
   assert.match(resultaat.tekst, /nu 15 ms\. Daarvoor was dat 90 ms/);
-  assert.deepEqual(resultaat.terug, { id: "dns-automatisch", knop: "DNS terug op automatisch", venster: false });
+  assert.equal(resultaat.terug.id, "dns-automatisch");
+  assert.match(resultaat.terug.vraag, /terugzetten op automatisch\?$/);
 
   const terug = (await post("/api/herstel", { id: "dns-automatisch" })).regels.at(-1).resultaat;
   assert.deepEqual(terug, { tekst: "Je laptop krijgt de DNS-servers weer van het netwerk.", hielp: null });

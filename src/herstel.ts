@@ -56,6 +56,8 @@ const ps = (script: string): Opdracht => ({
   ],
 });
 const tekst = (s: string) => `'${s.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
+/** Voor een parameter die jokertekens aanvaardt: een adapter met een sterretje in de naam mag geen andere adapters raken. */
+const letterlijk = (s: string) => `([WildcardPattern]::Escape(${tekst(s)}))`;
 /** Draait met beheerdersrechten en wacht tot het klaar is. */
 const alsBeheerder = (script: string): Opdracht =>
   ps(
@@ -133,7 +135,7 @@ export const HERSTEL: Record<HerstelId, HerstelStap> = {
     geduld: true,
     opdrachten: (m) => {
       const naam = m.windows.uitgeschakeldeAdapter;
-      return naam ? [alsBeheerder(`Enable-NetAdapter -Name ${tekst(naam)} -Confirm:$false`)] : null;
+      return naam ? [alsBeheerder(`Enable-NetAdapter -Name ${letterlijk(naam)} -Confirm:$false`)] : null;
     },
   },
   "adapter-herstarten": {
@@ -147,7 +149,7 @@ export const HERSTEL: Record<HerstelId, HerstelStap> = {
     geduld: true,
     opdrachten: (m) => {
       const naam = wifiNaam(m);
-      return naam ? [alsBeheerder(`Restart-NetAdapter -Name ${tekst(naam)} -Confirm:$false`)] : null;
+      return naam ? [alsBeheerder(`Restart-NetAdapter -Name ${letterlijk(naam)} -Confirm:$false`)] : null;
     },
   },
   "dienst-starten": {
@@ -174,7 +176,9 @@ export const HERSTEL: Record<HerstelId, HerstelStap> = {
     opdrachten: (m) => {
       const adapter = dnsAdapter(m);
       if (!adapter) return null;
-      const servers = [...DNS_OPENBAAR.ipv4, ...(adapter.ipv6 ? DNS_OPENBAAR.ipv6 : [])].map(tekst).join(",");
+      // Ook over IPv6, zodra de adapter daar een DNS-server heeft. Anders blijft Windows die dode server eerst proberen.
+      const ookIpv6 = adapter.ipv6 || adapter.dns.some((server) => server.includes(":"));
+      const servers = [...DNS_OPENBAAR.ipv4, ...(ookIpv6 ? DNS_OPENBAAR.ipv6 : [])].map(tekst).join(",");
       return [
         alsBeheerder(
           `Set-DnsClientServerAddress -InterfaceAlias ${tekst(adapter.naam)} -ServerAddresses ${servers};Clear-DnsClientCache`,
@@ -292,16 +296,22 @@ export async function herstel(
   m: Meting,
   doe: Uitvoerder = uitvoerder,
   keuze?: number,
-): Promise<{ gelukt: boolean; tekst: string }> {
+): Promise<{ gelukt: boolean; tekst: string; deels?: true }> {
   const stap = HERSTEL[id];
   const opdrachten = stap.opdrachten(m, keuze);
   if (!opdrachten) return { gelukt: false, tekst: "Daarvoor ontbreken gegevens. Controleer eerst opnieuw." };
+  let klaar = 0;
   try {
-    for (const o of opdrachten) await doe(o);
+    for (const o of opdrachten) {
+      await doe(o);
+      klaar++;
+    }
     return { gelukt: true, tekst: stap.gedaan };
   } catch {
     return {
       gelukt: false,
+      // Een deel is wel uitgevoerd, zoals de wifi verbreken zonder daarna te verbinden. De stand is dus veranderd.
+      ...(klaar ? { deels: true as const } : {}),
       tekst: stap.beheerder
         ? `${stap.knop} lukte niet. Klik op Ja als Windows om toestemming vraagt.`
         : `${stap.knop} lukte niet. Probeer het via de instellingen van Windows.`,

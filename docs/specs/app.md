@@ -67,7 +67,7 @@ Vijf schakels, in volgorde: laptop, wifi, router, internet, websites. De eerste 
 | Internet | aanmeldpagina, vpn, mobiel internet weg, storing achter de router                                     |
 | Websites | DNS stuk (eigen server of overal), proxy stuk, klok fout, alle of alleen beveiligde sites geblokkeerd |
 
-Werkt alles, maar vallen er pakketjes weg, dan meldt de app een onstabiele verbinding. Een router die niet op ping antwoordt terwijl internet werkt, is geen storing.
+Werkt alles, maar vallen er pakketjes weg, dan meldt de app een onstabiele verbinding. Een router die niet op ping antwoordt terwijl internet werkt, is geen storing. Antwoordt hij niet op ping maar wel op een gewone verbinding, dan werkt hij en zoekt de controle verder.
 
 De controle gaat over de verbinding die het verkeer draagt (`src/verbinding.ts`): wifi, kabel of mobiel internet, ook met twee wifi-adapters of een vpn eroverheen. Op een netwerk met een verplichte proxy telt wat er via de proxy binnenkomt. Een proxyscript kan de app niet nagaan, en dat zegt ze er dan bij.
 
@@ -106,7 +106,7 @@ Vensters van Windows opent de app nooit vanzelf. Die blijven knoppen onder "Wat 
 | Proxy uitzetten of weer aanzetten              | blijvende instelling                    | vragen                                                                                |
 | Snelheidstest op een verbinding met datalimiet | veel data                               | vragen                                                                                |
 
-"Er komt niets meer door de verbinding" betekent: de laptop kreeg geen adres, of de router antwoordt niet en er is geen enkel teken van verkeer. Heeft de laptop wel een adres maar geen router, dan kan verkeer binnenshuis nog werken en vraagt de app het.
+"Er komt niets meer door de verbinding" betekent: de laptop kreeg geen adres, of de router antwoordt niet en er is geen enkel teken van verkeer. De router telt pas als zwijgend als hij niet op ping antwoordt en ook niet reageert op een gewone verbinding naar poort 53, 80 of 443. Een weigering telt daar als antwoord. Kon geen van beide tests lopen, dan vraagt de app het. Heeft de laptop wel een adres maar geen router, dan kan verkeer binnenshuis nog werken en vraagt de app het.
 
 ### Het verloop
 
@@ -115,11 +115,13 @@ Vensters van Windows opent de app nooit vanzelf. Die blijven knoppen onder "Wat 
 3. Een stap **hielp** als de breuk daarna verder in de keten zit of weg is. Dat staat per stap in "Dit heeft de app gedaan".
 4. De app gaat door met de volgende vanzelf-stap voor de nieuwe oorzaak. Elke stap loopt hoogstens één keer, met een maximum van vier stappen per controle.
 5. Wat overblijft, stelt de app als vraag, met de gevolgen erbij en de knoppen "Ja, doe maar" en "Nee, niet doen". Na een ja voert ze de stap uit, meet ze opnieuw en gaat ze verder vanaf punt 2.
-6. Een stap die een instelling verandert, krijgt in het logboek een knop om hem terug te zetten.
+6. Een stap die een instelling verandert, blijft terug te zetten zolang de app open is. Onder de uitkomst staat dan de vraag om het terug te zetten. Terugzetten is zelf ook ingrijpend, dus ook dat loopt pas na een ja.
 
-Hielp een vanzelf-stap niet, dan herhaalt "Controleer opnieuw" hem niet zolang de oorzaak dezelfde is. Hij staat dan als knop bij "Wat je zelf kunt doen". Zo duurt een nieuwe controle na het herstarten van de router niet langer dan nodig.
+Hielp een vanzelf-stap niet, dan herhaalt "Controleer opnieuw" hem niet zolang de oorzaak dezelfde is. Hij staat dan als knop bij "Wat je zelf kunt doen". Zo duurt een nieuwe controle na het herstarten van de router niet langer dan nodig. Een ingrijpende stap wordt nooit zo'n knop: hij blijft een vraag met de gevolgen erbij, elke keer dat hij loopt. Dat geldt ook voor de stap bij een opmerking.
 
-De pagina stuurt alleen de naam van de stap, en bij een keuze het volgnummer van het netwerk. Namen van netwerken en adapters komen uit de laatste meting op de server. De server voert alleen stappen uit die de laatste uitkomst aanbood.
+Mislukt de meting na een stap, dan staat de stap toch in het logboek en doet de app daarna niets meer uit zichzelf. Liep een stap maar half, zoals de wifi verbreken zonder daarna te verbinden, dan meet de app opnieuw, zodat ze ziet hoe het er nu voor staat. Zolang een stap loopt, stopt de app niet, ook niet als het venster dicht is.
+
+De pagina stuurt alleen de naam van de stap, het nummer van het scherm waarop hij stond, en bij een keuze het volgnummer van het netwerk. Namen van netwerken en adapters komen uit de laatste meting op de server. De server voert alleen stappen uit die het laatste scherm aanbood, met een volgnummer dat daar stond. Een klik op een ouder scherm, bijvoorbeeld in een tweede venster, weigert hij.
 
 ### Bij Sneller maken
 
@@ -143,9 +145,9 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - Diagnose en advies: per oorzaak een nagebootste meting.
 - Uitlezen: nagebootste `netsh`-uitvoer in het Engels, Frans en Nederlands, en geweigerde locatietoegang.
 - Netwerktests: tegen lokale servers en onbereikbare documentatie-adressen, zodat ze geen internet nodig hebben.
-- Plan: per stap of hij vanzelf mag of gevraagd wordt, voor elke nagebootste oorzaak. Geen stap met beheerdersrechten of een blijvende instelling staat ooit bij vanzelf.
+- Plan: per stap of hij vanzelf mag of gevraagd wordt, voor elke nagebootste oorzaak. Geen stap met beheerdersrechten of een blijvende instelling staat ooit bij vanzelf, en de lijst van stappen die vanzelf kunnen lopen ligt vast in een test.
 - Oplossen: de lus met nagebootste metingen: een stap die helpt, een die niet helpt, een die mislukt, en het maximum.
-- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook, en stappen die de laatste uitkomst niet aanbood. Een tweede start herkent de app die al draait.
+- Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook, en stappen die het laatste scherm niet aanbood of die van een ouder scherm komen. Voor elke nagebootste oorzaak voert een controle alleen veilige opdrachten uit. Een tweede start herkent de app die al draait.
 - Installatie: wat er in het installatiebestand gaat. Het installeren zelf test GitHub bij elke push.
 - Scherm: Playwright in Edge, met een controle dat de pagina niets buiten `127.0.0.1` opvraagt.
 
