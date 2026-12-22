@@ -6,7 +6,8 @@ import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 
 const RUW = "metingen/ruw/";
 const MAX_BYTES = 5_000_000;
-const MAC = /(?<![0-9a-z])(?<!\b[0-9a-f]{1,4}[:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-z]|[:-][0-9a-f])/gi;
+const MAC =
+  /(?<![0-9a-z])(?<!\b[0-9a-f]{1,4}[:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-z]|[:-][0-9a-f])/gi;
 const VERZONNEN = /^(?:00005e0053..|aabbccddeeff|0{12}|f{12})$/;
 const SLEUTEL = /^[ \t]*(?:Key Content|Inhoud van (?:de )?sleutel|Sleutelinhoud)[ \t]*:[ \t]*(?!<)\S/im;
 
@@ -67,7 +68,10 @@ function controleerBewerking(tool, map) {
 function controleerCommit(map) {
   const root = hoofdmap(map);
   if (!root) return;
-  const lijst = (...args) => git(root, ...args).split("\0").filter(Boolean);
+  const lijst = (...args) =>
+    git(root, ...args)
+      .split("\0")
+      .filter(Boolean);
   // Een commando kan zelf nog "git add" doen, dus ook wat nog niet klaarstaat telt mee.
   const klaar = lijst("diff", "--cached", "--name-only", "--diff-filter=d", "-z");
   const werkmap = [...lijst("ls-files", "-m", "-z"), ...lijst("ls-files", "-o", "--exclude-standard", "-z")];

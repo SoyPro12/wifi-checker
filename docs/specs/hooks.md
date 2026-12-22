@@ -1,6 +1,6 @@
-# Spec: twee hooks
+# Spec: drie hooks
 
-Jonas koos deze twee op 22 december 2026 uit de aanbevelingen van de automation-recommender.
+Jonas koos deze op 22 december 2026 uit de aanbevelingen van de automation-recommender.
 
 ## 1. Privégegevens uit de repo houden (`.claude/hooks/bescherm-prive.mjs`)
 
@@ -12,7 +12,7 @@ Draait voor elke bewerking en voor elk commando met `git commit`.
 - Ruwe metingen mogen wel in `metingen/ruw/`. Git negeert die map.
 - Bij een commit kijkt de hook naar alles wat in de commit kan belanden: gewijzigde bestanden en nieuwe bestanden die git niet negeert.
 
-Beperking: een netwerknaam op zich herkent de hook niet, want die kan elk woord zijn. Een commit buiten Claude om gaat niet langs de hook.
+Beperking: een netwerknaam op zich herkent de hook niet, want die kan elk woord zijn. Daarvoor is er `node scripts/zoek-netwerknamen.mjs`. Een commit buiten Claude om gaat niet langs de hook.
 
 ## 2. Herinnering aan de vault (`.claude/hooks/herinner-vault.mjs`)
 
@@ -22,6 +22,17 @@ Draait als Claude wil stoppen.
 - Notities die tot 15 minuten voor de commit zijn bijgewerkt, tellen als bijgewerkt.
 - Is de vault niet bereikbaar, dan telt een bestand in `vault-updates/` in de laatste commit, of een nieuw bestand daar.
 - Werk zonder commit geeft geen herinnering.
+
+## 3. Opmaak en types (`.claude/hooks/opmaak-types.mjs`)
+
+Draait na elke bewerking met Edit of Write.
+
+- Maakt het bewerkte bestand op met Prettier. `.prettierignore` geldt ook hier.
+- Controleert de types van het hele project na een wijziging in `src/`, `web/` of `tests/`.
+- Bij een fout ziet Claude de melding. De bewerking blijft staan.
+- Doet niets buiten de repo, of als `npm install` nog niet gedraaid is.
+
+Beperking: een bestand dat via een commando verandert, gaat niet langs de hook. Draai dan `npm run opmaak` en `npm run controle`.
 
 ## Testen
 

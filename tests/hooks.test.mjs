@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,11 @@ function map(t) {
 function repo(t) {
   const d = map(t);
   const git = (...a) =>
-    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.autocrlf=false", ...a], { cwd: d, stdio: "pipe" });
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.autocrlf=false", ...a],
+      { cwd: d, stdio: "pipe" },
+    );
   git("init", "-q");
   writeFileSync(join(d, ".gitignore"), ".env\nmetingen/ruw/\n");
   git("add", ".");
@@ -70,7 +74,11 @@ test("privé: ruwe metingen mogen in metingen/ruw en buiten de repo", (t) => {
   const { d } = repo(t);
   assert.equal(schrijf(d, "metingen/ruw/thuis.txt", ECHT_MAC).code, 0);
   const elders = map(t);
-  const r = draai("bescherm-prive.mjs", { tool_name: "Write", cwd: d, tool_input: { file_path: join(elders, "x.txt"), content: ECHT_MAC } });
+  const r = draai("bescherm-prive.mjs", {
+    tool_name: "Write",
+    cwd: d,
+    tool_input: { file_path: join(elders, "x.txt"), content: ECHT_MAC },
+  });
   assert.equal(r.code, 0);
 });
 
@@ -81,7 +89,10 @@ test("privé: Edit, MultiEdit en NotebookEdit worden ook gelezen", (t) => {
   assert.equal(doe("Edit", { old_string: "x", new_string: ECHT_MAC }), 2);
   assert.equal(doe("Edit", { old_string: ECHT_MAC, new_string: "x" }), 0);
   assert.equal(doe("MultiEdit", { edits: [{ old_string: "x", new_string: ECHT_MAC }] }), 2);
-  assert.equal(doe("NotebookEdit", { file_path: undefined, notebook_path: join(d, "a.ipynb"), new_source: ECHT_MAC }), 2);
+  assert.equal(
+    doe("NotebookEdit", { file_path: undefined, notebook_path: join(d, "a.ipynb"), new_source: ECHT_MAC }),
+    2,
+  );
 });
 
 test("privé: commit met een nieuw bestand vol ruwe gegevens wordt geblokkeerd", (t) => {
@@ -169,4 +180,26 @@ test("vault: onbereikbare vault vraagt om vault-updates", (t) => {
   git("add", ".");
   git("commit", "-q", "-m", "update");
   assert.equal(stop(d, weg).out, "");
+});
+
+test("opmaak: een typefout in src komt terug bij Claude, een schoon bestand niet", (t) => {
+  const project = join(HOOKS, "..", "..");
+  const pad = join(project, "src", `tijdelijk-${process.pid}.ts`);
+  t.after(() => rmSync(pad, { force: true }));
+  const bewerk = (inhoud) => {
+    writeFileSync(pad, inhoud);
+    return draai("opmaak-types.mjs", { tool_name: "Write", cwd: project, tool_input: { file_path: pad } });
+  };
+  const fout = bewerk("export const x: number = 'tekst'");
+  assert.equal(fout.code, 2);
+  assert.match(fout.err, /tijdelijk-.*TS2322/s);
+  assert.equal(readFileSync(pad, "utf8"), 'export const x: number = "tekst";\n', "het bestand is wel opgemaakt");
+  assert.equal(bewerk("export const x = 1\n").code, 0);
+});
+
+test("opmaak: bestanden buiten de repo blijven zoals ze zijn", (t) => {
+  const pad = join(map(t), "a.ts");
+  writeFileSync(pad, "const  x=1");
+  assert.equal(draai("opmaak-types.mjs", { tool_name: "Write", tool_input: { file_path: pad } }).code, 0);
+  assert.equal(readFileSync(pad, "utf8"), "const  x=1");
 });
