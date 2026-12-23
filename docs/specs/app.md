@@ -69,7 +69,7 @@ Vijf schakels, in volgorde: laptop, wifi, router, internet, websites. De eerste 
 
 Werkt alles, maar vallen er pakketjes weg, dan meldt de app een onstabiele verbinding. Een router die niet op ping antwoordt terwijl internet werkt, is geen storing. Antwoordt hij niet op ping maar wel op een gewone verbinding, dan werkt hij en zoekt de controle verder.
 
-De controle gaat over de verbinding die het verkeer draagt (`src/verbinding.ts`): wifi, kabel of mobiel internet, ook met twee wifi-adapters of een vpn eroverheen. Op een netwerk met een verplichte proxy telt wat er via de proxy binnenkomt. Een proxyscript kan de app niet nagaan, en dat zegt ze er dan bij.
+De controle gaat over de verbinding die het verkeer draagt (`src/verbinding.ts`): wifi, kabel of mobiel internet, ook met twee wifi-adapters of een vpn eroverheen. Alleen een adapter die verbonden is, telt: Windows laat een verbroken wifi nog een tijd haar adres en route houden. Op een netwerk met een verplichte proxy telt wat er via de proxy binnenkomt. Een proxyscript kan de app niet nagaan, en dat zegt ze er dan bij.
 
 ## Zelf oplossen
 
@@ -150,6 +150,7 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - Server: vreemde `Host` en `Origin` worden geweigerd, onbekende herstelstappen ook, en stappen die het laatste scherm niet aanbood of die van een ouder scherm komen. Voor elke nagebootste oorzaak voert een controle alleen veilige opdrachten uit. Een tweede start herkent de app die al draait.
 - Installatie: wat er in het installatiebestand gaat. Het installeren zelf test GitHub bij elke push.
 - Scherm: Playwright in Edge, met een controle dat de pagina niets buiten `127.0.0.1` opvraagt.
+- Echte proef: `scripts/proef-echt.mjs` maakt op de laptop zelf storingen (wifi verbreken, wifi uit, een dode proxy, de wifi-dienst stoppen, de adapter uitschakelen), laat de app ze oplossen en zet alles terug. De wifi valt daarbij weg en Windows vraagt zeven keer om beheerdersrechten, dus dit draait alleen met de hand en nooit op GitHub.
 
 ## Klaar als
 
@@ -159,7 +160,8 @@ De snelheidstest loopt via `speed.cloudflare.com`. Dat is de enige meting die ve
 - [x] De pagina werkt zonder internet.
 - [x] Veilige stappen lopen vanzelf, met de uitkomst van elke stap op het scherm (nagebootst).
 - [x] Elke ingrijpende stap komt als vraag met de gevolgen erbij, en loopt pas na een ja (nagebootst).
-- [ ] De stappen die de wifi verbreken, beheerdersrechten vragen of een instelling veranderen, zijn op een echte laptop geprobeerd.
+- [x] De stappen die de wifi verbreken, beheerdersrechten vragen of een instelling veranderen, zijn op een echte laptop geprobeerd (23 december 2026, met `scripts/proef-echt.mjs`).
+- [ ] De app is geprobeerd bij een storing die niet nagemaakt is, zoals een router of provider die uitvalt.
 
 ## Later
 

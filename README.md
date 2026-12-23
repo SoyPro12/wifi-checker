@@ -57,6 +57,8 @@ npm run controle
 
 `npm run demo` toont een verzonnen storing waarbij de app iets probeert en daarna een vraag stelt. Een andere kies je met `node src/start.ts --voorbeeld niet-verbonden` (de app lost het zelf op) of `--voorbeeld dns-eigen` (pas na een ja); een onbekende naam geeft de lijst. In de demo verandert er niets aan je laptop.
 
-GitHub draait deze tests bij elke push en bouwt dan ook het installatiebestand. Zelf de map met de app klaarzetten kan met `npm run bouw`; die staat daarna in `dist/app`.
+`node scripts/proef-echt.mjs` meet alleen en toont welke echte proeven er zijn. Met `--ja-de-wifi-mag-wegvallen` maakt het script op je eigen laptop storingen, laat het de app ze oplossen en zet het alles terug. Je wifi valt dan meermaals weg en Windows vraagt om beheerdersrechten.
+
+GitHub draait de gewone tests bij elke push en bouwt dan ook het installatiebestand. Zelf de map met de app klaarzetten kan met `npm run bouw`; die staat daarna in `dist/app`.
 
 De opbouw en de keuzes staan in [docs/specs/app.md](docs/specs/app.md) en [docs/specs/installatie.md](docs/specs/installatie.md).

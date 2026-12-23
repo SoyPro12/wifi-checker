@@ -167,3 +167,9 @@ test("liep een stap half, dan meet de app opnieuw: de wifi kan nu los zijn", asy
   assert.deepEqual(kort(na.gedaan), ["opnieuw-verbinden: mislukt", "bekend-netwerk: hielp"]);
   assert.equal(na.uitkomst.oorzaak, "alles-goed");
 });
+
+test("werkt alles na een stap, dan meet de app geen tweede keer", async () => {
+  const { begin, omgeving, gemeten } = opzet(["alles-goed", "alles-goed"]);
+  await losOp(begin, omgeving, { id: "opnieuw-verbinden", oordeel: false });
+  assert.equal(gemeten(), 1);
+});

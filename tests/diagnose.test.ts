@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { diagnose } from "../src/diagnose.ts";
 import type { Interface } from "../src/types.ts";
 import { gezond, metingen, ping } from "../src/voorbeelden.ts";
+import { kiesVerbinding } from "../src/verbinding.ts";
 
 const STUKKE_SCHAKEL: Record<string, string> = {
   "geen-adapter": "laptop",
@@ -298,4 +299,15 @@ test("een router die ping negeert maar wel leeft, is niet de oorzaak", () => {
   assert.equal(u.oorzaak, "internet-weg");
   assert.equal(u.zonderVerkeer, false);
   assert.equal(u.schakels[2]!.status, "goed");
+});
+
+test("een verbroken wifi die haar adres en route nog heeft, draagt geen verkeer", () => {
+  // Zo ziet Windows eruit in de eerste seconden na het verbreken, gemeten op een echte laptop.
+  const m = metingen["niet-verbonden"]();
+  Object.assign(m.windows.interfaces[0]!, { ipv4: ["192.0.2.23"], gateway: "192.0.2.1", dns: ["192.0.2.1"] });
+  m.windows.routeVia = "Wi-Fi";
+  assert.equal(kiesVerbinding(m.windows).drager, undefined);
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "niet-verbonden");
+  assert.deepEqual(u.herstel, ["bekend-netwerk", "open-wifi"]);
 });

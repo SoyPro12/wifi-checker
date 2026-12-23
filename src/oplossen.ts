@@ -74,7 +74,8 @@ async function voerUit(stand: Stand, stap: Gevraagd | { id: HerstelId }, o: Omge
       return { stand: na, gedaan: { ...regel, tekst: r.tekst, effect: "mislukt" } satisfies Gedaan };
     }
     let na = await meetNa(s.rustMs ?? 0);
-    if (s.geduld && !hielp(voor, na.uitkomst)) na = await meetNa(GEDULD_MS);
+    // Werkt alles al, dan valt er niets meer af te wachten.
+    if (s.geduld && na.uitkomst.status !== "goed" && !hielp(voor, na.uitkomst)) na = await meetNa(GEDULD_MS);
     const effect = gevraagd && !stap.oordeel ? "gedaan" : hielp(voor, na.uitkomst) ? "hielp" : "hielp-niet";
     return { stand: na, gedaan: { ...regel, tekst: r.tekst, effect, ...terug } satisfies Gedaan };
   } catch (fout) {

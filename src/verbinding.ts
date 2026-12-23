@@ -12,7 +12,8 @@ export interface Verbinding {
 export const isNoodadres = (ip: string) => ip.startsWith("169.254.");
 
 export function kiesVerbinding({ interfaces, routeVia }: WindowsStand): Verbinding {
-  const via = interfaces.find((i) => i.naam === routeVia);
+  // Windows laat een verbroken wifi nog een tijd haar adres en route houden. Zo'n adapter draagt niets meer.
+  const via = interfaces.find((i) => i.naam === routeVia && i.actief);
   const vpn = via?.soort === "anders" ? via : undefined;
   const actief = interfaces.filter((i) => i.actief);
   const wifis = interfaces.filter((i) => i.soort === "wifi");

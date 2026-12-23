@@ -36,7 +36,10 @@ const VIRTUEEL = /virtual|vmware|hyper-v|host-only|loopback|npcap/i;
 const RADIO: Record<string, WindowsStand["radio"]> = { On: "aan", Off: "uit", Disabled: "geblokkeerd" };
 
 export function leesStand(ruw: RuweStand): WindowsStand {
-  const route = ruw.interfaces.find((i) => ruw.bron.some((adres) => i.ipv4.includes(adres) || i.ipv6.includes(adres)));
+  // Alleen een adapter die verbonden is, kan het verkeer dragen. Een wifi die net verbroken is, heeft haar adres nog.
+  const route = ruw.interfaces.find(
+    (i) => i.actief && ruw.bron.some((adres) => i.ipv4.includes(adres) || i.ipv6.includes(adres)),
+  );
   const interfaces = ruw.interfaces.map((i): Interface => {
     const gateways = i.gateways.filter((g) => g !== "0.0.0.0" && g !== "::");
     // Gaat het verkeer langs een "netwerkkaart" zonder router, dan is het een vpn die zich als kabel voordoet.

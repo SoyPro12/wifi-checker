@@ -425,3 +425,11 @@ test("leeft: een verbinding die lukt of geweigerd wordt bewijst dat het toestel 
   // 192.0.2.1 is een documentatie-adres waar niets op antwoordt.
   assert.equal(await leeft("192.0.2.1", [80], 300), false);
 });
+
+test("Windows-stand: een verbroken adapter die haar adres nog heeft, is niet de route", () => {
+  const r = ruw();
+  const route = r.interfaces.find((i) => r.bron.some((adres) => i.ipv4.includes(adres)))!;
+  assert.equal(leesStand(r).routeVia, route.naam);
+  route.actief = false;
+  assert.equal(leesStand(r).routeVia, null);
+});
