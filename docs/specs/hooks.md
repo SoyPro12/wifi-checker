@@ -18,7 +18,7 @@ Beperking: een netwerknaam op zich herkent de hook niet, want die kan elk woord 
 
 Draait als Claude wil stoppen.
 
-- Is de laatste commit nieuwer dan de laatste wijziging in de projectnotities, dan vraagt de hook één keer per beurt om de vault bij te werken.
+- Is de laatste commit nieuwer dan de laatste wijziging in de projectnotities, dan vraagt de hook één keer per beurt om de vault bij te werken met de skill `/vault-bijwerken`.
 - Notities die tot 15 minuten voor de commit zijn bijgewerkt, tellen als bijgewerkt.
 - Is de vault niet bereikbaar, dan telt een bestand in `vault-updates/` in de laatste commit, of een nieuw bestand daar.
 - Werk zonder commit geeft geen herinnering.

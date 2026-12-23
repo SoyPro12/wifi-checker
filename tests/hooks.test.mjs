@@ -155,6 +155,7 @@ test("vault: herinnert als de commit nieuwer is dan de notities", (t) => {
   const uit = JSON.parse(stop(d, vault(t, 60)).out);
   assert.equal(uit.decision, "block");
   assert.match(uit.reason, /Logboek\.md/);
+  assert.match(uit.reason, /\/vault-bijwerken/);
 });
 
 test("vault: zwijgt als de notities bij zijn, en de tweede keer in een beurt", (t) => {
@@ -173,7 +174,9 @@ test("vault: zwijgt zonder commits", (t) => {
 test("vault: onbereikbare vault vraagt om vault-updates", (t) => {
   const { d, git } = repo(t);
   const weg = join(d, "bestaat-niet");
-  assert.match(JSON.parse(stop(d, weg).out).reason, /vault-updates/);
+  const reden = JSON.parse(stop(d, weg).out).reason;
+  assert.match(reden, /vault-updates/);
+  assert.match(reden, /\/vault-bijwerken/);
   mkdirSync(join(d, "vault-updates"));
   writeFileSync(join(d, "vault-updates", "2026-12-22-test.md"), "x");
   assert.equal(stop(d, weg).out, "");

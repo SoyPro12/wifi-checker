@@ -41,14 +41,14 @@ if (existsSync(notities)) {
       .map((f) => statSync(join(notities, f)).mtimeMs),
   );
   if (commit > laatst + SPELING_MS) {
-    vraag = `Er is gecommit na de laatste wijziging in de vault. Werk de notities in "${notities}" bij: een ingang in Logboek.md, Beslissingen.md als er iets beslist is, de status en open punten in de hub, en Architectuur.md bij een structurele wijziging.`;
+    vraag = `Er is gecommit na de laatste wijziging in de vault. Draai de skill /vault-bijwerken voor de notities in "${notities}": een ingang in Logboek.md, Beslissingen.md als er iets beslist is, de status en open punten in de hub, en Architectuur.md bij een structurele wijziging.`;
   }
 } else {
   const inCommit = git("log", "-1", "--name-only", "--format=", "--", "vault-updates");
   const nieuw = git("status", "--porcelain", "--", "vault-updates");
   if (!inCommit && !nieuw) {
     vraag =
-      "Er is gecommit en de vault is hier niet bereikbaar. Schrijf de update als vault-updates/JJJJ-MM-DD-<onderwerp>.md en commit hem mee.";
+      "Er is gecommit en de vault is hier niet bereikbaar. Draai de skill /vault-bijwerken: schrijf de update als vault-updates/JJJJ-MM-DD-<onderwerp>.md en commit hem mee.";
   }
 }
 if (vraag) {
