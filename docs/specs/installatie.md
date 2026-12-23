@@ -22,6 +22,7 @@ installatie/runtime.json         controlesom van de officiële Node-zip, per ver
 installatie/wifi-checker.iss     het script voor Inno Setup
 scripts/bouw-installatie.mjs     zet dist/app klaar, en bouwt met --installatie het installatiebestand
 scripts/test-installatie.mjs     installeert, start, werkt bij en verwijdert (voor GitHub)
+scripts/zet-op-laptop.mjs        haalt het installatiebestand van de groene run op en zet het op de laptop
 .github/workflows/tests.yml      de twee taken hieronder
 ```
 
@@ -40,6 +41,10 @@ Grens: de app herkent zichzelf aan versie en gebruiker, niet aan een geheim. Een
 
 1. Zet de versie in `package.json` (`npm version <versie> --no-git-tag-version`).
 2. Push. GitHub bouwt `Wifi-checker-Setup-<versie>.exe` en bewaart het 30 dagen bij de run.
+3. `node scripts/zet-op-laptop.mjs --haal-op` haalt het installatiebestand op, alleen van de groene run van de commit waar je op staat, en toont de controlesom.
+4. `node scripts/zet-op-laptop.mjs --installeer` installeert het stil, wacht tot het installatieprogramma klaar is en kijkt na of de bestanden, de vermelding in Windows en de snelkoppelingen bij de versie horen. Draait de app, dan weigert het script, tenzij `--app-mag-sluiten` erbij staat. Zonder vlag kijkt het script alleen na en verandert het niets.
+
+De hele werkwijze, met wanneer Jonas eerst ja moet zeggen, staat in de skill `nieuwe-versie`.
 
 Een nieuwere Node: pas `.node-version` aan en zet de controlesom van `node-v<versie>-win-x64.zip` uit `SHASUMS256.txt` op nodejs.org in `installatie/runtime.json`.
 
@@ -60,7 +65,7 @@ Diagram: `docs/diagrammen/installatie.html` (bron: `installatie.json`).
 
 - In het installatiebestand gaan alleen bestanden uit `src/` en `web/` die in git staan, plus Node en zijn licentie. Een losse meting op de laptop kan er dus niet in belanden.
 - De tests gebruiken verzonnen metingen. De proefinstallatie op GitHub vraagt alleen `/api/app` en de pagina op, en start geen meting.
-- `scripts/zoek-netwerknamen.mjs` werkt alleen op de laptop, want alleen die kent de echte netwerknamen. Draai het voor elke push.
+- `scripts/zoek-netwerknamen.mjs` werkt alleen op de laptop, want alleen die kent de echte netwerknamen. De hook `bescherm-prive.mjs` draait het voor elke push uit een sessie van Claude in deze map.
 
 ## Klaar als
 

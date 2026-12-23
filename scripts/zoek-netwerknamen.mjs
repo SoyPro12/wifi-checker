@@ -1,5 +1,6 @@
 // Zoekt of echte netwerknamen van deze laptop in de repo staan, ook in oudere commits.
 // Toont alleen waar het misgaat, nooit de naam zelf. Gebruik: node scripts/zoek-netwerknamen.mjs
+// Exitcode 0: niets gevonden, 1: gevonden, 2: er kon niets gecontroleerd worden.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,12 +14,19 @@ const script = `
 $n = [Windows.Networking.Connectivity.NetworkInformation]::GetConnectionProfiles() | Where-Object { $_.IsWlanConnectionProfile } |
   ForEach-Object { $_.ProfileName; $_.WlanConnectionProfileDetails.GetConnectedSsid() } | Where-Object { $_ } | Select-Object -Unique
 ConvertTo-Json -Compress @($n)`;
-const uitvoer = execFileSync(
-  "powershell.exe",
-  ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-  { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-);
-const alle = JSON.parse(uitvoer);
+let alle;
+try {
+  const uitvoer = execFileSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+  alle = JSON.parse(uitvoer);
+} catch {
+  // Geen Windows (een cloud-sessie) of PowerShell gaf geen lijst: dat is iets anders dan een vondst.
+  console.error("De netwerknamen van deze computer zijn niet op te vragen, dus er is niets gecontroleerd.");
+  process.exit(2);
+}
 // Heel korte namen komen ook in gewone woorden voor en geven alleen vals alarm.
 const namen = alle.filter((n) => n.length >= 5);
 const bevat = (tekst) => {

@@ -132,6 +132,51 @@ test("privé: ook een eerste commit en een verwijderd bestand werken", (t) => {
   assert.equal(commando(e, "git commit -am x").code, 0);
 });
 
+// Een nagemaakt scripts/zoek-netwerknamen.mjs dat stopt met de gevraagde code.
+function metNamenscript(d, code, melding = "") {
+  mkdirSync(join(d, "scripts"), { recursive: true });
+  writeFileSync(
+    join(d, "scripts", "zoek-netwerknamen.mjs"),
+    `console.error(${JSON.stringify(melding)});\nprocess.exit(${code});\n`,
+  );
+}
+
+test("push: een gevonden netwerknaam houdt de push tegen", (t) => {
+  const { d } = repo(t);
+  metNamenscript(d, 1, "Netwerknaam gevonden in tests/voorbeeld.txt");
+  const r = commando(d, "git push -u origin main");
+  assert.equal(r.code, 2);
+  assert.match(r.err, /tests\/voorbeeld\.txt/);
+  assert.equal(commando(d, "git add -A; git push", "PowerShell").code, 2);
+  assert.equal(commando(d, "git status").code, 0, "zonder push draait de controle niet");
+});
+
+test("push: zonder vondst, of zonder script, gaat de push door", (t) => {
+  const { d } = repo(t);
+  assert.equal(commando(d, "git push").code, 0, "een repo zonder het script");
+  metNamenscript(d, 0);
+  const r = commando(d, "git push");
+  assert.equal(r.code, 0);
+  assert.equal(r.out, "");
+});
+
+test("push: kon de controle niet lopen, dan gaat de push door met een waarschuwing", (t) => {
+  const { d } = repo(t);
+  metNamenscript(d, 2, "Windows gaf geen bruikbare netwerknamen");
+  const r = commando(d, "git push");
+  assert.equal(r.code, 0);
+  assert.match(JSON.parse(r.out).hookSpecificOutput.additionalContext, /niet gecontroleerd/);
+  metNamenscript(d, 7, "onverwachte fout");
+  assert.match(JSON.parse(commando(d, "git push").out).hookSpecificOutput.additionalContext, /niet gecontroleerd/);
+});
+
+test("netwerknamen: zonder PowerShell meldt het script dat er niets gecontroleerd is", () => {
+  const script = join(HOOKS, "..", "..", "scripts", "zoek-netwerknamen.mjs");
+  const r = spawnSync(process.execPath, [script], { encoding: "utf8", env: { ...process.env, PATH: "", Path: "" } });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /niets gecontroleerd/);
+});
+
 test("beide hooks: onleesbare invoer houdt niets tegen", () => {
   assert.equal(draai("bescherm-prive.mjs", "geen json").code, 0);
   assert.equal(draai("herinner-vault.mjs", "geen json").code, 0);

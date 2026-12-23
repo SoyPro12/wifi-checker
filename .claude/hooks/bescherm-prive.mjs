@@ -1,10 +1,11 @@
-// PreToolUse-hook: houdt .env-bestanden en ruwe wifi-metingen uit de repo.
+// PreToolUse-hook: houdt .env-bestanden, ruwe wifi-metingen en echte netwerknamen uit de repo.
 // Spec en beperkingen: docs/specs/hooks.md
-import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 
 const RUW = "metingen/ruw/";
+const NAMENSCRIPT = "scripts/zoek-netwerknamen.mjs";
 const MAX_BYTES = 5_000_000;
 const MAC =
   /(?<![0-9a-z])(?<!\b[0-9a-f]{1,4}[:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-z]|[:-][0-9a-f])/gi;
@@ -96,6 +97,34 @@ function controleerCommit(map) {
   if (fout.size) blokkeer([...fout]);
 }
 
+// Het script kent de netwerken van deze laptop en toont alleen de plek, nooit de naam. 0: niets gevonden, 1: gevonden.
+function controleerPush(map) {
+  const root = hoofdmap(map);
+  if (!root || !existsSync(resolve(root, NAMENSCRIPT))) return;
+  const r = spawnSync(process.execPath, [NAMENSCRIPT], { cwd: root, encoding: "utf8", timeout: 45_000 });
+  const melding = `${r.stderr ?? ""}`.trim();
+  if (r.status === 0) return;
+  if (r.status === 1) {
+    console.error(
+      `De push is tegengehouden, want er staat een echte netwerknaam in de repo:\n${melding}\n` +
+        "Vervang de naam door iets als Voorbeeldnetwerk. Staat hij in een commit, haal hem dan ook uit de geschiedenis " +
+        "voor je pusht, en vraag Jonas eerst als die commit al op GitHub staat.",
+    );
+    process.exit(2);
+  }
+  // Geen wifi-profielen, geen Windows of een fout: tegenhouden helpt dan niet, maar Claude moet het weten.
+  console.log(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        additionalContext:
+          `De netwerknamen zijn voor deze push niet gecontroleerd (${NAMENSCRIPT} gaf: ${melding || "geen uitleg"}). ` +
+          "Meld dat aan Jonas als er nieuwe tests, voorbeelden of documentatie in de push zitten.",
+      },
+    }),
+  );
+}
+
 let input;
 try {
   input = JSON.parse(readFileSync(0, "utf8"));
@@ -106,6 +135,7 @@ const tool = input.tool_input ?? {};
 const map = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 if (typeof tool.command === "string") {
   if (/\bgit\b[^\n;|&]*\bcommit\b/.test(tool.command)) controleerCommit(map);
+  if (/\bgit\b[^\n;|&]*\bpush\b/.test(tool.command)) controleerPush(map);
 } else {
   controleerBewerking(tool, map);
 }
