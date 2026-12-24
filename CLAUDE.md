@@ -63,3 +63,12 @@ Verder in het project: de skill `netwerktest-toevoegen` (gebruik hem voor elke n
 - Draai de skill `/vault-bijwerken` in dezelfde sessie, zonder het te vragen, telkens als: een taak af is, een PR geopend of gemerged is, er een beslissing valt, of de architectuur verandert. Dit is Jonas' vaste opdracht om op te slaan. Bereik je de vault niet, dan schrijft de skill naar `vault-updates/` in de repo.
 - Schrijf in de vault alleen in de projectmap van dit project, en overschrijf Jonas' eigen tekst niet.
 - Een taak is pas af als de vault bijgewerkt is.
+
+## Research library
+
+Earlier research is in the public repository SoyPro12/research-agent. Before you research a topic,
+compare tools or choose an architecture, read its index:
+https://raw.githubusercontent.com/SoyPro12/research-agent/main/INDEX.md
+Open the files the index lists (same base URL plus the path) and build on them instead of repeating
+the work. Check the date of a report before relying on it. The library is read-only from here: new
+research is requested in the Research Agent project.
