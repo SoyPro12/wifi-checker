@@ -36,7 +36,7 @@ Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.cl
 - **planning-with-files**: gebruik dit bij elke taak van meer dan een paar stappen (een nieuwe netwerktest, een optimizer-functie, een scherm). Hou plan, bevindingen en voortgang bij in `task_plan.md`, `findings.md` en `progress.md` in plaats van alleen in de chat.
 - **agent-skills**: volg deze skills bij het bouwen: eerst een korte spec, test-driven werken, en een code review voor je iets als klaar meldt. Diagnoselogica (van meetresultaat naar oorzaak en oplossing) test je met nagebootste netwerkuitvoer, zodat de tests ook zonder kapotte wifi draaien.
 - **claude-mem / mem-search**: zoek bij de start van een taak in het geheugen naar eerdere beslissingen en werk over dit onderwerp; herhaal geen werk dat al gedaan is.
-- **Playwright**: test elke wijziging aan een web-app of pagina in een echte browser en bekijk het resultaat voor je zegt dat het werkt. Controleer bij de troubleshooter ook dat de pagina werkt met het netwerk uit.
+- **Playwright**: test elke wijziging aan een web-app of pagina in een echte browser en bekijk het resultaat voor je zegt dat het werkt. Controleer bij de troubleshooter ook dat de pagina werkt met het netwerk uit. Gebruik daarvoor de skill `playwright-cli`. Ontbreekt het commando op dit toestel, installeer het dan met `npm install -g @playwright/cli@latest`.
 - **Context7**: zoek de actuele documentatie op voor je code schrijft of een fout zoekt in code die een externe library, framework of SDK gebruikt, en altijd bij een API die sinds je training veranderd kan zijn. Vermeld de versie die dit project gebruikt. Zet nooit een API-sleutel in de repo; aanmelden doet Jonas zelf via `/mcp`.
 - **Microsoft Learn** (MCP-server `microsoft-learn` in `.mcp.json`, zonder sleutel): de app steunt op Windows, niet op libraries. Zoek hier de documentatie op voor je iets schrijft of naspeurt met PowerShell-cmdlets, `netsh`, WinRT of het register, en vertrouw voor zulke details niet op je geheugen.
 - **Humanizer**: haal elke tekst voor mensen (README, documentatie, berichten, UI-teksten, en zeker de uitleg bij een wifi-probleem) door Humanizer voor je hem oplevert.
@@ -45,7 +45,8 @@ Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.cl
 - **archify**: maak een diagram bij de start van het project of van een grote wijziging (plan of architectuur), en met `archify-pr` bij het voorbereiden van een PR met een grote diff.
 - **find-skills**: als een taak om een vaardigheid vraagt die het project nog niet heeft (bijvoorbeeld netwerkdiagnose op een bepaald platform), zoek dan eerst met find-skills (skills.sh en `npx skills find`) naar een bestaande skill. Toon Jonas de beste opties met installaties en GitHub-sterren, en installeer niets zonder zijn ja.
 - **skill-creator**: als een werkwijze in dit project voor de tweede keer terugkomt (bijvoorbeeld een nieuwe netwerktest toevoegen), stel voor er een skill van te maken.
-- **claude-code-setup**: de automation-recommender is het laatst gedraaid op 24 december 2026, bij versie 1.2.1. Draai hem opnieuw als het project sterk verandert.
+- **claude-code-setup**: de automation-recommender is het laatst gedraaid op 24 december 2026, bij versie 1.2.1. Draai hem opnieuw als het project sterk verandert. Vraag Jonas dan ook om `/doctor prompt-audit` te draaien, en pas niets aan zonder Jonas' ja.
+- **plugins op een nieuw toestel**: ontbreken de plugins uit `.claude/settings.json` in `claude plugin list` (nieuw toestel of nieuwe kloon), voeg dan elke marketplace uit `extraKnownMarketplaces` toe met `claude plugin marketplace add <repo>` en installeer elke plugin uit `enabledPlugins` met `claude plugin install <plugin>@<marketplace> --scope project`. Vraag Jonas daarna om `/reload-plugins` te draaien. In een cloud-sessie hoeft dit niet.
 
 ## Hooks
 
@@ -65,7 +66,6 @@ Verder in het project: de skill `netwerktest-toevoegen` (gebruik hem voor elke n
 - Een taak is pas af als de vault bijgewerkt is.
 
 ## Research library
-
 Earlier research is in the public repository SoyPro12/research-agent. Before you research a topic,
 compare tools or choose an architecture, read its index:
 https://raw.githubusercontent.com/SoyPro12/research-agent/main/INDEX.md
