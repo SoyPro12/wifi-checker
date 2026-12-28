@@ -23,3 +23,6 @@ Thumbs.db
 
 # Werkplannen van Claude (planning-with-files); wat blijft, staat in de vault
 .planning/
+
+# Playwright CLI: snapshots en logs (kunnen gevoelige gegevens bevatten)
+.playwright-cli/

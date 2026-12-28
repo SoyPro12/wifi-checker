@@ -2,6 +2,7 @@
 .claude/skills/archify/
 .claude/skills/archify-pr/
 .claude/skills/find-skills/
+.claude/skills/playwright-cli/
 docs/diagrammen/
 metingen/
 skills-lock.json
