@@ -1,13 +1,16 @@
 // Start de server en opent het scherm in een eigen Edge-venster. Stopt vanzelf als dat venster dicht is.
-import { spawn } from "node:child_process";
+// Zolang het venster openstaat, blijft de app draaien, ook als de verbinding met het venster even wegvalt.
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { setTimeout as wacht } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { POWERSHELL, PS_OPTIES } from "./meting/powershell.ts";
 import { meet, meetDns, meetSnelheden } from "./meting/verzamel.ts";
 import { type Bron, maakServer, sluitAan } from "./server.ts";
 import { gezond, type MetingNaam, metingen, snel, traag } from "./voorbeelden.ts";
+import { maakWachter } from "./wachter.ts";
 
 const { values: opties } = parseArgs({
   options: {
@@ -74,24 +77,21 @@ function voorbeeld(naam: string): Bron {
 }
 
 const poort = Number(opties.poort);
-let sluiten: NodeJS.Timeout | undefined;
-const sluitOver = (ms: number) => {
-  clearTimeout(sluiten);
-  if (opties["geen-venster"]) return;
-  sluiten = setTimeout(() => {
-    // Midden in een herstelstap stoppen kan de wifi verbroken achterlaten. Wacht dan tot de stap klaar is.
-    if (server.isBezig()) sluitOver(2000);
-    else process.exit(0);
-  }, ms);
-};
+/** Staat het venster van de app nog op het scherm? */
+const vensterStaatEr = () =>
+  new Promise<boolean>((klaar) => {
+    execFile(
+      POWERSHELL,
+      [...PS_OPTIES, "-File", join(import.meta.dirname, "venster.ps1")],
+      { timeout: 20_000, windowsHide: true },
+      (fout, uitvoer) => klaar(!fout && uitvoer.trim() === "ja"),
+    );
+  });
+const wachter = maakWachter({ isBezig: () => server.isBezig(), vensterStaatEr, stop: () => process.exit(0) });
 const server = maakServer(
   opties.voorbeeld ? voorbeeld(opties.voorbeeld) : { meet, meetSnelheden, meetDns },
-  (vensters, onderweg) => {
-    // Even wachten, want bij het vernieuwen van de pagina valt de verbinding ook kort weg.
-    // Een venster dat onderweg is, krijgt even lang de tijd als het eerste.
-    if (vensters) clearTimeout(sluiten);
-    else sluitOver(onderweg ? 60_000 : 5000);
-  },
+  // Zonder venster, zoals in een test, stopt de app nooit uit zichzelf.
+  opties["geen-venster"] ? undefined : wachter.opVensters,
 );
 
 function openVenster(adres: string) {
@@ -116,7 +116,7 @@ server.on("listening", () => {
   const adres = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   console.log(`Wifi checker draait op ${adres}`);
   if (opties["geen-venster"]) return;
-  sluitOver(60_000);
+  wachter.start();
   openVenster(adres);
 });
 server.listen(poort, "127.0.0.1");

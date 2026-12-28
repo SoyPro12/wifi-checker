@@ -11,7 +11,14 @@ const lees = (pad) => readFileSync(join(root, pad), "utf8");
 test("alleen de app zelf gaat mee, geen tests, metingen of instellingen", () => {
   const bestanden = appBestanden();
   for (const pad of bestanden) assert.match(pad, /^(src|web)\//);
-  for (const nodig of ["src/start.ts", "src/stop.ps1", "src/meting/windows.ps1", "web/index.html", "web/icoon.ico"])
+  for (const nodig of [
+    "src/start.ts",
+    "src/stop.ps1",
+    "src/venster.ps1",
+    "src/meting/windows.ps1",
+    "web/index.html",
+    "web/icoon.ico",
+  ])
     assert.ok(bestanden.includes(nodig), `${nodig} ontbreekt`);
 });
 

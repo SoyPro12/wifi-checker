@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { HERSTEL } from "../src/herstel.ts";
 import { diagnose } from "../src/diagnose.ts";
 import type { Interface } from "../src/types.ts";
 import { gezond, metingen, ping } from "../src/voorbeelden.ts";
@@ -19,6 +20,8 @@ const STUKKE_SCHAKEL: Record<string, string> = {
   aanmeldpagina: "internet",
   vpn: "internet",
   "internet-weg": "internet",
+  "router-valt-weg": "router",
+  "netwerk-valt-weg": "wifi",
   "dns-eigen": "websites",
   "dns-overal": "websites",
   proxy: "websites",
@@ -233,6 +236,8 @@ test("er komt niets meer door de verbinding: alleen dan kost opnieuw verbinden n
     "geen-adapter",
     "geen-bekend-netwerk",
     "geen-ip",
+    // Hier is de laptop met niets verbonden, net als bij "niet-verbonden".
+    "netwerk-valt-weg",
     "niet-verbonden",
     "router-weg",
     "wifi-uit",
@@ -310,4 +315,133 @@ test("een verbroken wifi die haar adres en route nog heeft, draagt geen verkeer"
   const u = diagnose(m);
   assert.equal(u.oorzaak, "niet-verbonden");
   assert.deepEqual(u.herstel, ["bekend-netwerk", "open-wifi"]);
+});
+
+const telkensWeg = (verdwenen: number, profiel = "Voorbeeldnetwerk") => [
+  { profiel, verbroken: verdwenen + 1, verdwenen, laatstVerdwenen: verdwenen ? 240 : null },
+];
+
+test("geen internet en een netwerk dat telkens verdween: de router is de oorzaak, niet de lijn erachter", () => {
+  const u = diagnose(metingen["router-valt-weg"]());
+  assert.equal(u.titel, "Je router valt telkens weg");
+  assert.match(u.uitleg, /verdween het voorbije uur 4 keer, de laatste keer 4 minuten geleden/);
+  assert.match(u.uitleg, /Nu is hij er weer, maar hij heeft nog geen internet\./);
+  assert.equal(u.schakels[2]?.detail, "Viel 4 keer weg");
+  assert.deepEqual(u.herstel, [], "hier valt voor de laptop niets te herstellen");
+  assert.equal(u.zonderVerkeer, false);
+  assert.ok(u.stappen.some((s) => /niet telkens uit/.test(s)));
+});
+
+test("één keer wegvallen is nog geen patroon", () => {
+  const m = metingen["internet-weg"]();
+  m.windows.wifiVerloop = telkensWeg(1);
+  assert.equal(diagnose(m).oorzaak, "internet-weg");
+  const goed = gezond();
+  goed.windows.wifiVerloop = telkensWeg(1);
+  assert.equal(diagnose(goed).oorzaak, "alles-goed");
+});
+
+test("het logboek was niet te lezen: de app trekt er geen conclusie uit", () => {
+  const m = metingen["internet-weg"]();
+  m.windows.wifiVerloop = null;
+  assert.equal(diagnose(m).oorzaak, "internet-weg");
+});
+
+test("een ander netwerk dat wegviel, zegt niets over het netwerk waarmee de laptop verbonden is", () => {
+  const m = metingen["internet-weg"]();
+  m.windows.wifiVerloop = telkensWeg(5, "Voorbeeld-gast");
+  assert.equal(diagnose(m).oorzaak, "internet-weg");
+});
+
+test("op de kabel telt het wifi-logboek niet mee", () => {
+  const m = metingen["internet-weg"]();
+  m.windows.interfaces[0]!.soort = "kabel";
+  m.windows.wifiVerloop = telkensWeg(5);
+  assert.equal(diagnose(m).oorzaak, "internet-weg");
+});
+
+test("een aanmeldpagina of een vpn gaat voor op een router die wegviel", () => {
+  for (const naam of ["aanmeldpagina", "vpn"] as const) {
+    const m = metingen[naam]();
+    m.windows.wifiVerloop = telkensWeg(4);
+    assert.equal(diagnose(m).oorzaak, naam);
+  }
+});
+
+test("de router zwijgt en viel al vaker weg: zelfde uitleg, en opnieuw verbinden kost niets", () => {
+  const m = metingen["router-weg"]();
+  m.windows.wifiVerloop = telkensWeg(3);
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "router-valt-weg");
+  assert.equal(u.schakels[2]?.status, "stuk");
+  assert.match(u.uitleg, /de router antwoordt niet/);
+  assert.deepEqual(u.herstel, ["opnieuw-verbinden"]);
+  assert.equal(u.zonderVerkeer, true);
+});
+
+test("de router viel al vaker weg, maar geen enkele test naar de router kon lopen: de app verbreekt niets uit zichzelf", () => {
+  const m = metingen["router-weg"]();
+  m.windows.wifiVerloop = telkensWeg(3);
+  m.routerPing = null;
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "router-valt-weg");
+  assert.equal(u.zonderVerkeer, false);
+  m.routerTcp = false;
+  assert.equal(diagnose(m).zonderVerkeer, true, "de router zweeg ook op een gewone verbinding");
+});
+
+test("niet verbonden en het netwerk is terug in de buurt: de app mag verbinden", () => {
+  const m = metingen["netwerk-valt-weg"]();
+  assert.match(diagnose(m).uitleg, /Nu is het netwerk weg/);
+  assert.deepEqual(diagnose(m).herstel, ["open-wifi"]);
+  m.bekendInBereik = ["Voorbeeldnetwerk"];
+  const u = diagnose(m);
+  assert.equal(u.oorzaak, "netwerk-valt-weg");
+  assert.match(u.uitleg, /Nu is het netwerk weer te zien/);
+  assert.deepEqual(u.herstel, ["bekend-netwerk", "open-wifi"]);
+});
+
+test("alles werkt, maar de router viel telkens weg: een waarschuwing met dezelfde raad", () => {
+  const u = diagnose(metingen["router-viel-weg"]());
+  assert.equal(u.status, "let-op");
+  assert.equal(u.schakels[2]?.status, "let-op");
+  assert.match(u.titel, /werkt, maar je router viel telkens weg/);
+  assert.match(u.uitleg, /Nu werkt je verbinding/);
+});
+
+test("de storing achter de router: meer dan vier stappen, en hulp voor wie de eerste stappen al deed", () => {
+  const m = metingen["internet-weg"]();
+  const u = diagnose(m);
+  assert.equal(u.stappen.length, 5);
+  assert.ok(u.stappen.some((s) => /ander toestel/.test(s)));
+  assert.deepEqual(
+    u.meer!.map((deel) => deel.titel),
+    ["Helpt dat niet?", "Intussen toch online", "Als je je provider belt"],
+  );
+  assert.ok(u.meer!.every((deel) => deel.stappen.length >= 2));
+  // De pagina van de router komt er alleen bij als de meting er een vond.
+  m.routerWeb = "http";
+  const metPagina = diagnose(m).meer!;
+  assert.equal(metPagina[1]?.titel, "Kijk op de router zelf");
+  assert.deepEqual(metPagina[1]?.herstel, ["open-router"]);
+});
+
+test("een netwerknaam van een bekende provider: het nummer van de klantendienst staat erbij", () => {
+  const m = metingen["internet-weg"]();
+  const algemeen = diagnose(m);
+  assert.match(algemeen.stappen.at(-1)!, /of je provider een storing meldt, of bel hen/);
+  assert.ok(!algemeen.meer!.at(-1)!.stappen.some((s) => /klantendienst/.test(s)));
+  m.windows.ssid = m.windows.profiel = "Proximus-Voorbeeld";
+  const u = diagnose(m);
+  assert.match(u.stappen.at(-1)!, /of Proximus een storing meldt, of bel 0800 22 800/);
+  assert.match(u.meer!.at(-1)!.stappen[0]!, /modem van Proximus\. Hun klantendienst bereik je op 0800 22 800/);
+});
+
+test("extra hulp bevat alleen knoppen die een venster openen", () => {
+  for (const [naam, maak] of Object.entries(metingen)) {
+    const m = maak();
+    m.routerWeb = "http";
+    for (const deel of diagnose(m).meer ?? [])
+      for (const id of deel.herstel ?? []) assert.equal(HERSTEL[id].venster, true, `${naam}: ${id}`);
+  }
 });

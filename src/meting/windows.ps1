@@ -77,6 +77,30 @@ if (-not ($interfaces | Where-Object { $_.type -eq 'Wireless80211' })) {
     Select-Object -First 1 -ExpandProperty NetConnectionID
 }
 
+# Het logboek van de wifi-dienst: wanneer viel de verbinding het voorbije uur weg, en vond Windows het netwerk daarna nog?
+# Zo ziet de app ook wat er gebeurde voor ze startte. Leest nummers en geen tekst, want die is vertaald.
+# 8001: verbonden. 8003: verbinding verbroken. 8002: verbinden mislukt, met in ReasonCode de reden.
+$verloop = $null
+try {
+  $vraag = '*[System[(EventID=8001 or EventID=8002 or EventID=8003) and TimeCreated[timediff(@SystemTime) <= 3600000]]]'
+  $zoek = New-Object Diagnostics.Eventing.Reader.EventLogQuery 'Microsoft-Windows-WLAN-AutoConfig/Operational', 'LogName', $vraag
+  $lezer = New-Object Diagnostics.Eventing.Reader.EventLogReader $zoek
+  $nu = [DateTime]::UtcNow
+  $verloop = @()
+  while ($null -ne ($e = $lezer.ReadEvent())) {
+    $velden = @{}
+    foreach ($veld in ([xml]$e.ToXml()).Event.EventData.Data) { $velden[$veld.Name] = $veld.'#text' }
+    $verloop += [ordered]@{
+      id      = $e.Id
+      profiel = "$($velden.ProfileName)"
+      geleden = [int]($nu - $e.TimeCreated.ToUniversalTime()).TotalSeconds
+      reden   = $(if ($velden.ReasonCode -match '^\d+$') { [long]$velden.ReasonCode } else { $null })
+    }
+    $e.Dispose()
+  }
+  $lezer.Dispose()
+} catch { $verloop = $null }
+
 $internet = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 
 [ordered]@{
@@ -91,4 +115,5 @@ $internet = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\In
   uitgeschakeld    = $uitgeschakeld
   proxy            = $(if ($internet.ProxyEnable) { $internet.ProxyServer } else { $null })
   proxyScript      = [bool]$internet.AutoConfigURL
+  verloop          = $verloop
 } | ConvertTo-Json -Depth 5 -Compress

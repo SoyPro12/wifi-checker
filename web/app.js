@@ -8,7 +8,7 @@ import { omgeving } from "./grafiek.js";
 /** @typedef {{ id: string, vraag: string, gevolgen: string[], antwoorden: { tekst: string, keuze?: number }[], eerder?: boolean }} Vraag */
 /** @typedef {{ id: string, knop: string, tekst: string, effect: "hielp" | "hielp-niet" | "mislukt" | "gedaan" }} Gedaan */
 /** @typedef {{ titel: string, status: string, schakels: Schakel[], bezig: string }} Poging */
-/** @typedef {{ ronde: number, status: string, titel: string, uitleg: string, stappen: string[], schakels: Schakel[], gevonden: string | null, gedaan: Gedaan[], vragen: Vraag[], knoppen: Knop[], opmerkingen: { tekst: string, knoppen: Knop[], vraag: Vraag | null }[] }} Uitkomst */
+/** @typedef {{ ronde: number, status: string, titel: string, uitleg: string, stappen: string[], meer: { titel: string, stappen: string[], knoppen: Knop[] }[], schakels: Schakel[], gevonden: string | null, gedaan: Gedaan[], vragen: Vraag[], knoppen: Knop[], opmerkingen: { tekst: string, knoppen: Knop[], vraag: Vraag | null }[] }} Uitkomst */
 /** @typedef {{ id: string, winst: "groot" | "klein", titel: string, waarom: string, stappen: string[], vraag: Vraag | null, knoppen: Knop[] }} Tip */
 /** @typedef {{ tekst: string, hielp: boolean | null, terug?: Vraag }} Resultaat */
 /** @typedef {{ advies: { rem: { titel: string, uitleg: string }, tips: Tip[] }, snelheid: import("../src/types.ts").Snelheid, rust: PingReeks | null, scan: import("../src/types.ts").Scan }} Optimalisatie */
@@ -64,23 +64,75 @@ const wachtendeKabel = (klaar) =>
     true,
   );
 
+/** @param {number} ms */
+const pauze = (ms) => new Promise((klaar) => setTimeout(klaar, ms));
+
+/** Zolang blijft het venster de app zoeken voor het opgeeft. */
+const ZOEK_MS = 15_000;
+
 /**
- * Stuurt een verzoek en geeft elke regel van het antwoord door.
+ * Vraagt de app wat ze op een verzoek antwoordde. Lukt dat niet meteen, dan blijft het venster het even proberen:
+ * als het netwerk wisselt of de laptop sliep, breekt Edge ook verzoeken naar deze laptop zelf een ogenblik af.
+ * @param {string} verzoek
+ * @returns {Promise<{ bekend: boolean, bezig: boolean, regels: any[] }>}
+ */
+async function zoekApp(verzoek) {
+  for (const begin = performance.now(); ; await pauze(500)) {
+    try {
+      const antwoord = await fetch(`/api/stand?verzoek=${verzoek}`);
+      if (antwoord.ok) return await antwoord.json();
+    } catch {
+      // Nog niet terug.
+    }
+    if (performance.now() - begin > ZOEK_MS) throw new Error("De app is weg.");
+  }
+}
+
+/**
+ * Stuurt een verzoek en geeft elke regel van het antwoord door. Breekt de verbinding onderweg af, dan haalt het
+ * venster bij de app op wat het miste. Kwam het verzoek nooit aan, dan stuurt het venster het opnieuw.
  * @param {string} pad @param {object} gegevens @param {(regel: any) => void} opRegel
  */
 async function vraag(pad, gegevens, opRegel) {
-  const antwoord = await fetch(pad, { method: "POST", body: JSON.stringify(gegevens) });
-  if (!antwoord.ok || !antwoord.body) return opRegel({ fout: (await antwoord.json()).fout });
-  let rest = "";
-  const lezer = antwoord.body.pipeThrough(new TextDecoderStream()).getReader();
-  for (;;) {
-    const { done, value } = await lezer.read();
-    if (done) break;
-    const regels = (rest + value).split("\n");
-    rest = regels.pop() ?? "";
-    for (const regel of regels) opRegel(JSON.parse(regel));
+  // Aan dit nummer herkent de app het verzoek, zodat ze niets twee keer uitvoert.
+  const verzoek = crypto.randomUUID();
+  let gelezen = 0;
+  /** @param {any} regel */
+  const lees = (regel) => {
+    gelezen++;
+    opRegel(regel);
+  };
+  for (let poging = 1; ; poging++) {
+    try {
+      const antwoord = await fetch(pad, { method: "POST", body: JSON.stringify({ ...gegevens, verzoek }) });
+      if (!antwoord.ok || !antwoord.body) return opRegel({ fout: (await antwoord.json()).fout });
+      let rest = "";
+      const lezer = antwoord.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (;;) {
+        const { done, value } = await lezer.read();
+        if (done) return;
+        const regels = (rest + value).split("\n");
+        rest = regels.pop() ?? "";
+        for (const regel of regels) lees(JSON.parse(regel));
+      }
+    } catch (fout) {
+      let stand = await zoekApp(verzoek);
+      if (!stand.bekend) {
+        // De app heeft dit verzoek nooit gekregen.
+        if (poging >= 3) throw fout;
+        continue;
+      }
+      // De app is er wel mee bezig of klaar: toon wat er intussen bijkwam.
+      for (;;) {
+        for (const regel of stand.regels.slice(gelezen)) lees(regel);
+        if (!stand.bezig) return;
+        await pauze(500);
+        stand = await zoekApp(verzoek);
+      }
+    }
   }
 }
+const GESTOPT = "Sluit dit venster en start Wifi checker opnieuw met het icoon op je bureaublad of in het startmenu.";
 /** @param {() => Promise<void>} werk */
 async function meet(werk) {
   zetBezig(true);
@@ -89,7 +141,7 @@ async function meet(werk) {
     await werk();
   } catch {
     beeld.replaceChildren();
-    toonKop("stuk", "De app antwoordt niet", "Sluit dit venster en start Wifi checker opnieuw.");
+    toonKop("stuk", "De app is gestopt", GESTOPT);
   } finally {
     zetBezig(false);
   }
@@ -106,11 +158,11 @@ function toonFout(tekst) {
  */
 let ronde = 0;
 
-/** Leest de eerste regel van een kort antwoord. @param {string} id */
+/** Opent een venster van Windows en geeft terug wat de app daarover meldt. @param {string} id */
 async function openVenster(id) {
-  const antwoord = await fetch("/api/herstel", { method: "POST", body: JSON.stringify({ id, ronde }) });
-  const r = JSON.parse((await antwoord.text()).split("\n")[0] ?? "{}");
-  return r.melding ?? r.fout ?? "";
+  let tekst = "";
+  await vraag("/api/herstel", { id, ronde }, (r) => (tekst = r.melding ?? r.fout ?? tekst));
+  return tekst;
 }
 
 /**
@@ -129,7 +181,7 @@ function knoppenrij(knoppen, melding) {
         try {
           melding.textContent = await openVenster(k.id);
         } catch {
-          melding.textContent = "De app antwoordt niet. Start Wifi checker opnieuw.";
+          melding.textContent = `De app is gestopt. ${GESTOPT}`;
         }
         zetBezig(false);
       });
@@ -265,6 +317,18 @@ function toonUitkomst(u) {
       ),
     );
   }
+  // Wat er nog kan als de eerste stappen niet helpen. Hier staat geen nummering: het zijn losse mogelijkheden.
+  for (const deel of u.meer) {
+    inhoud.append(
+      el(
+        "section",
+        { class: "meer" },
+        el("h2", {}, deel.titel),
+        el("ul", { class: "stappen" }, ...deel.stappen.map((s) => el("li", {}, s))),
+        knoppenrij(deel.knoppen, melding),
+      ),
+    );
+  }
   inhoud.append(melding);
   for (const o of u.opmerkingen) {
     const deel = el("section", { class: "opmerking" }, el("p", {}, o.tekst), knoppenrij(o.knoppen, melding));
@@ -345,9 +409,7 @@ function verbetervraag(v) {
         if (r.uitkomst) storing = r.uitkomst;
       });
     } catch {
-      plek.replaceChildren(
-        el("p", { class: "melding", role: "status" }, "De app antwoordt niet. Start Wifi checker opnieuw."),
-      );
+      plek.replaceChildren(el("p", { class: "melding", role: "status" }, `De app is gestopt. ${GESTOPT}`));
     }
     zetBezig(false);
     // De stap liet de verbinding stuk achter. Dan gaat het scherm naar de controle, met de storing en wat de app deed.
@@ -520,5 +582,34 @@ for (const knop of delen) knop.addEventListener("click", () => kies(knop.dataset
 start.addEventListener("click", () => (deel === "controle" ? controle() : sneller()));
 kies("controle");
 
-// Deze verbinding blijft open. Sluit je het venster, dan weet de app dat ze mag stoppen.
-fetch("/api/leven").catch(() => {});
+// Deze verbinding blijft open zolang het venster open is, zodat de app weet dat ze nodig is. Valt ze weg, bijvoorbeeld
+// omdat het netwerk wisselt, dan legt het venster ze opnieuw. Vindt het de app een tijd niet meer, dan zegt het dat.
+(async () => {
+  let gestopt = false;
+  for (let gemist = 0; ;) {
+    try {
+      const antwoord = await fetch("/api/leven");
+      gemist = 0;
+      if (gestopt) {
+        // De app is terug, bijvoorbeeld omdat ze opnieuw gestart is. Het oude scherm klopt dan niet meer.
+        gestopt = false;
+        zetBezig(false);
+        kies(deel);
+      }
+      await antwoord.body?.getReader().read();
+    } catch {
+      gemist++;
+    }
+    // Midden in een meting zegt de meting het zelf.
+    if (gemist === 20 && !start.disabled) {
+      gestopt = true;
+      beeld.replaceChildren();
+      inhoud.replaceChildren();
+      toonKop("stuk", "De app is gestopt", GESTOPT);
+      zetBezig(true);
+    }
+    await pauze(1000);
+  }
+})();
+// Sluit of herlaadt het venster, dan neemt het afscheid. Zo weet de app dat ze mag stoppen en niet hoeft te wachten.
+addEventListener("pagehide", () => navigator.sendBeacon("/api/dicht"));

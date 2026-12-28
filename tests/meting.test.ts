@@ -3,10 +3,10 @@ import dgram from "node:dgram";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
-import { type Doelen, dnsVia, leeft, leesProxy, meetBereik } from "../src/meting/bereik.ts";
+import { type Doelen, dnsVia, leeft, leesProxy, meetBereik, tast } from "../src/meting/bereik.ts";
 import { blokVan, isGeweigerd, kanaalVanFrequentie, leesInterface } from "../src/meting/netsh.ts";
 import { meetSnelheid } from "../src/meting/snelheid.ts";
-import { leesScan, leesStand, type RuweStand } from "../src/meting/verzamel.ts";
+import { leesScan, leesStand, leesVerloop, type RuweStand } from "../src/meting/verzamel.ts";
 
 // Opbouw zoals Windows 11 hem geeft; namen en adressen zijn verzonnen.
 const ENGELS = `
@@ -432,4 +432,82 @@ test("Windows-stand: een verbroken adapter die haar adres nog heeft, is niet de 
   assert.equal(leesStand(r).routeVia, route.naam);
   route.actief = false;
   assert.equal(leesStand(r).routeVia, null);
+});
+
+test("tast: zegt ook op welke poorten echt iets luistert, voor de pagina van de router", async (t) => {
+  const server = net.createServer((s) => s.destroy());
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const { port: poort } = server.address() as net.AddressInfo;
+  const dicht = await dichtePoort();
+  assert.deepEqual(await tast("127.0.0.1", [dicht, poort], 500), { leeft: true, open: [poort] });
+  assert.deepEqual(await tast("127.0.0.1", [dicht], 500), { leeft: true, open: [] }, "geweigerd is geen pagina");
+  assert.deepEqual(await tast("192.0.2.1", [80], 300), { leeft: false, open: [] });
+});
+
+/** Het logboek van de wifi-dienst, oudste eerst. `g`: seconden geleden. */
+const gebeurtenis = (id: number, g: number, reden: number | null = null, profiel = "Voorbeeldnetwerk") => ({
+  id,
+  profiel,
+  geleden: g,
+  reden,
+});
+
+test("wifi-logboek: een router die telkens opnieuw opstart", () => {
+  // Verbonden, weggevallen, opnieuw zoeken mislukt, drie minuten later terug. En dat drie keer.
+  const ruw = [3000, 2640, 2280].flatMap((g) => [
+    gebeurtenis(8001, g),
+    gebeurtenis(8003, g - 150, 0),
+    gebeurtenis(8002, g - 163, 229396),
+  ]);
+  assert.deepEqual(leesVerloop([...ruw, gebeurtenis(8001, 60)]), [
+    { profiel: "Voorbeeldnetwerk", verbroken: 3, verdwenen: 3, laatstVerdwenen: 2130 },
+  ]);
+  assert.deepEqual(leesVerloop(ruw.reverse())?.[0]?.verdwenen, 3, "de volgorde in het logboek maakt niet uit");
+});
+
+test("wifi-logboek: zelf verbreken en meteen weer verbinden telt niet als verdwenen", () => {
+  // Zo ziet 'opnieuw verbinden' van de app eruit, of een laptop die van toegangspunt wisselt.
+  const v = leesVerloop([
+    gebeurtenis(8003, 500, 0),
+    gebeurtenis(8001, 496),
+    gebeurtenis(8003, 100, 0),
+    gebeurtenis(8001, 95),
+  ]);
+  assert.deepEqual(v, [{ profiel: "Voorbeeldnetwerk", verbroken: 2, verdwenen: 0, laatstVerdwenen: null }]);
+});
+
+test("wifi-logboek: verbrak de gebruiker of de app de verbinding zelf, dan telt mislukt verbinden daarna niet als verdwenen", () => {
+  // Reden 2 is wat Windows noteert bij zelf verbreken, zoals 'opnieuw verbinden' van de app.
+  const v = leesVerloop([
+    gebeurtenis(8003, 400, 2),
+    gebeurtenis(8002, 395, 229396),
+    gebeurtenis(8003, 200, 2),
+    gebeurtenis(8002, 190, 229396),
+  ]);
+  assert.deepEqual(v, [{ profiel: "Voorbeeldnetwerk", verbroken: 2, verdwenen: 0, laatstVerdwenen: null }]);
+});
+
+test("wifi-logboek: verbinden dat pas veel later mislukt, of op een ander netwerk, hoort niet bij het wegvallen", () => {
+  const v = leesVerloop([
+    gebeurtenis(8003, 900, 0),
+    gebeurtenis(8002, 600, 229396),
+    gebeurtenis(8003, 300, 0),
+    gebeurtenis(8002, 290, 229396, "Voorbeeld-gast"),
+  ]);
+  assert.deepEqual(
+    v?.map((n) => [n.profiel, n.verbroken, n.verdwenen]),
+    [
+      ["Voorbeeldnetwerk", 2, 0],
+      ["Voorbeeld-gast", 0, 0],
+    ],
+  );
+});
+
+test("wifi-logboek: niet te lezen is iets anders dan leeg", () => {
+  assert.equal(leesVerloop(null), null);
+  assert.equal(leesVerloop(undefined), null);
+  assert.deepEqual(leesVerloop([]), []);
+  assert.equal(leesStand(ruw()).wifiVerloop, null, "een oudere uitlezing zonder logboek");
+  assert.deepEqual(leesStand({ ...ruw(), verloop: [] }).wifiVerloop, []);
 });

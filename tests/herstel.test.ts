@@ -165,3 +165,22 @@ test("openbare DNS: ook over IPv6 als de adapter daar nu een DNS-server heeft", 
   await herstel("dns-openbaar", m, doe);
   assert.match(binnenste(gedaan[0]!), /2606:4700:4700::1111/);
 });
+
+test("de pagina van de router: alleen een adres binnenshuis waar echt een pagina is", async () => {
+  const m = metingen["internet-weg"]();
+  assert.equal(HERSTEL["open-router"].opdrachten(m), null, "de meting vond geen pagina");
+  m.routerWeb = "https";
+  assert.equal(HERSTEL["open-router"].opdrachten(m), null, "192.0.2.1 ligt niet binnenshuis");
+  for (const adres of ["8.8.8.8", "192.168.50.1; calc", "fe80::1", "172.32.0.1", "http://kwaad.example"]) {
+    m.windows.interfaces[0]!.gateway = adres;
+    assert.equal(HERSTEL["open-router"].opdrachten(m), null, adres);
+  }
+  for (const adres of ["192.168.50.1", "10.0.0.138", "172.16.0.1"]) {
+    m.windows.interfaces[0]!.gateway = adres;
+    const { gedaan, doe } = opnemen();
+    assert.equal((await herstel("open-router", m, doe)).gelukt, true);
+    assert.deepEqual(gedaan[0]!.args, [`https://${adres}/`]);
+    assert.match(gedaan[0]!.programma, /explorer\.exe$/);
+  }
+  assert.equal(HERSTEL["open-router"].venster, true, "de app opent hem nooit vanzelf");
+});

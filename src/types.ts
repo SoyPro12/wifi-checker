@@ -35,6 +35,18 @@ export interface Interface {
   dnsVast?: boolean;
 }
 
+/** Hoe vaak één netwerk het voorbije uur wegviel, volgens het logboek van Windows. */
+export interface WifiVerloop {
+  /** De naam waaronder Windows het netwerk bewaart. */
+  profiel: string;
+  /** Zo vaak verbrak de verbinding. */
+  verbroken: number;
+  /** Zo vaak daarvan vond Windows het netwerk daarna niet meteen terug. Dan zweeg de router zelf. */
+  verdwenen: number;
+  /** Seconden sinds de laatste keer dat het netwerk verdween. null als dat niet gebeurde. */
+  laatstVerdwenen: number | null;
+}
+
 /** Wat Windows zelf weet, zonder iets over het netwerk te versturen. */
 export interface WindowsStand {
   interfaces: Interface[];
@@ -52,6 +64,8 @@ export interface WindowsStand {
   ssid: string | null;
   profiel: string | null;
   bekendeNetwerken: string[];
+  /** Per netwerk hoe vaak het het voorbije uur wegviel. null of afwezig: het logboek was niet te lezen. */
+  wifiVerloop?: WifiVerloop[] | null;
 }
 
 export interface Netwerk {
@@ -104,6 +118,8 @@ export interface Meting {
    * want sommige routers negeren ping. null of afwezig: niet gemeten.
    */
   routerTcp?: boolean | null;
+  /** Heeft de router een eigen pagina, en over http of https? null of afwezig: niet gevonden of niet gemeten. */
+  routerWeb?: "http" | "https" | null;
   internetPing: PingReeks | null;
   bereik: Bereik | null;
 }
@@ -127,7 +143,8 @@ export type HerstelId =
   | "open-vpn"
   | "open-klok"
   | "open-dns"
-  | "open-aanmeldpagina";
+  | "open-aanmeldpagina"
+  | "open-router";
 
 export type SchakelId = "laptop" | "wifi" | "router" | "internet" | "websites";
 export type SchakelStatus = "goed" | "let-op" | "stuk" | "niet-getest";
@@ -140,12 +157,22 @@ export interface Schakel {
   detail: string;
 }
 
+/** Een blok extra hulp onder de eerste stappen, met een eigen titel. */
+export interface Meer {
+  titel: string;
+  stappen: string[];
+  /** Alleen stappen die een venster openen. Al het andere hoort in het plan, waar de app het eerst vraagt. */
+  herstel?: HerstelId[];
+}
+
 export interface Uitkomst {
   oorzaak: string;
   status: "goed" | "let-op" | "stuk";
   titel: string;
   uitleg: string;
   stappen: string[];
+  /** Wat de gebruiker nog kan doen als de eerste stappen niet helpen. */
+  meer?: Meer[];
   herstel: HerstelId[];
   /** Er komt niets meer door de verbinding. Een stap die de wifi even verbreekt, kost dan niets. */
   zonderVerkeer: boolean;

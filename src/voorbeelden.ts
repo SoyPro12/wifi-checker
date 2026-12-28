@@ -90,6 +90,9 @@ const zonderVerbinding: Aanpassing = (m) => {
   m.internetPing = null;
 };
 
+/** Het logboek van een router die om de paar minuten opnieuw opstart: vier keer weg, de laatste keer vier minuten geleden. */
+const telkensWeg = () => [{ profiel: "Voorbeeldnetwerk", verbroken: 5, verdwenen: 4, laatstVerdwenen: 240 }];
+
 /** Per oorzaak een meting die ernaar leidt. De sleutel is de verwachte `oorzaak`. */
 export const metingen = {
   "alles-goed": gezond,
@@ -159,6 +162,15 @@ export const metingen = {
     m.windows.routeVia = "Voorbeeld VPN";
   }),
   "internet-weg": maak(zonderInternet),
+  "router-valt-weg": maak((m) => {
+    zonderInternet(m);
+    m.windows.wifiVerloop = telkensWeg();
+  }),
+  "netwerk-valt-weg": maak((m) => {
+    zonderVerbinding(m);
+    m.bekendInBereik = [];
+    m.windows.wifiVerloop = telkensWeg();
+  }),
   "dns-eigen": maak((m) => {
     Object.assign(m.bereik!, {
       dnsSysteem: false,
@@ -208,6 +220,9 @@ export const metingen = {
   }),
   "wifi-onstabiel": maak((m) => {
     m.routerPing = ping(10, 4, 90, 6, 210, 5, 7);
+  }),
+  "router-viel-weg": maak((m) => {
+    m.windows.wifiVerloop = telkensWeg();
   }),
   "internet-onstabiel": maak((m) => {
     m.internetPing = ping(10, 15, 16, 180, 15, 17, 16);

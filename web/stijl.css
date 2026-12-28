@@ -261,6 +261,24 @@ main section + section {
   font: 600 17px var(--kop);
   color: var(--accent);
 }
+/* Extra hulp onder de eerste stappen: een kleinere kop en stille knoppen, want de eerste stappen gaan voor. */
+main section + .meer {
+  margin-top: 32px;
+}
+.meer h2 {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.meer .stappen li::marker {
+  font-size: 14px;
+}
+.meer .knop:first-child {
+  background: var(--vlak);
+  color: var(--inkt);
+}
+.knoppen:empty {
+  display: none;
+}
 .knoppen {
   display: flex;
   flex-wrap: wrap;

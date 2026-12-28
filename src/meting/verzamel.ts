@@ -1,7 +1,16 @@
 // Voegt de losse metingen samen. Trekt geen conclusies: dat doen diagnose.ts en advies.ts.
-import type { Interface, Meting, Netwerk, OptimaliseerMeting, PingReeks, Scan, WindowsStand } from "../types.ts";
+import type {
+  Interface,
+  Meting,
+  Netwerk,
+  OptimaliseerMeting,
+  PingReeks,
+  Scan,
+  WifiVerloop,
+  WindowsStand,
+} from "../types.ts";
 import { kiesVerbinding } from "../verbinding.ts";
-import { dnsTijd, type Doelen, INTERNET, leeft, meetBereik } from "./bereik.ts";
+import { dnsTijd, type Doelen, INTERNET, meetBereik, tast } from "./bereik.ts";
 import { blokVan, isGeweigerd, kanaalVanFrequentie, leesInterface } from "./netsh.ts";
 import { netsh, script } from "./powershell.ts";
 import { meetSnelheid } from "./snelheid.ts";
@@ -28,6 +37,51 @@ export interface RuweStand {
   uitgeschakeld: string | null;
   proxy: string | null;
   proxyScript?: boolean;
+  /** Het logboek van de wifi-dienst over het voorbije uur. null: niet te lezen. */
+  verloop?: RuweGebeurtenis[] | null;
+}
+
+/** 8001: verbonden. 8003: verbinding verbroken. 8002: verbinden mislukt. */
+export interface RuweGebeurtenis {
+  id: number;
+  profiel: string;
+  /** Seconden geleden. */
+  geleden: number;
+  reden: number | null;
+}
+
+/** Mislukt verbinden zo kort na het wegvallen, dan was het netwerk zelf weg. */
+const KORT_ERNA = 120;
+/** De reden die Windows noteert als de gebruiker of een programma de verbinding zelf verbrak. */
+const ZELF_VERBROKEN = 2;
+
+/**
+ * Telt per netwerk hoe vaak de verbinding wegviel en hoe vaak Windows het netwerk daarna niet terugvond.
+ * Een verbinding die de gebruiker of de app zelf verbrak, telt niet als verdwenen, ook niet als verbinden daarna mislukt.
+ */
+export function leesVerloop(ruw: RuweGebeurtenis[] | null | undefined): WifiVerloop[] | null {
+  if (!ruw) return null;
+  const perNetwerk = new Map<string, WifiVerloop & { open: number | null }>();
+  for (const g of [...ruw].sort((a, b) => b.geleden - a.geleden)) {
+    if (!g.profiel) continue;
+    let v = perNetwerk.get(g.profiel);
+    if (!v)
+      perNetwerk.set(
+        g.profiel,
+        (v = { profiel: g.profiel, verbroken: 0, verdwenen: 0, laatstVerdwenen: null, open: null }),
+      );
+    if (g.id === 8003) {
+      v.verbroken++;
+      v.open = g.reden === ZELF_VERBROKEN ? null : g.geleden;
+    } else if (g.id === 8001) {
+      v.open = null;
+    } else if (g.id === 8002 && v.open !== null && v.open - g.geleden <= KORT_ERNA) {
+      v.verdwenen++;
+      v.laatstVerdwenen = v.open;
+      v.open = null;
+    }
+  }
+  return [...perNetwerk.values()].map(({ open: _, ...v }) => v);
 }
 
 const VPN =
@@ -76,6 +130,7 @@ export function leesStand(ruw: RuweStand): WindowsStand {
     ssid: ruw.ssid,
     profiel: ruw.profiel,
     bekendeNetwerken: ruw.bekendeNetwerken,
+    wifiVerloop: leesVerloop(ruw.verloop),
   };
 }
 
@@ -167,12 +222,12 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
   }
 
   const dns = [...new Set([vpn, drager].flatMap((i) => i?.dns ?? []))];
-  const [wlan, pings, bereik, routerTcp] = await Promise.all([
+  const [wlan, pings, bereik, routerTast] = await Promise.all([
     wifi?.actief ? netsh("wlan", "show", "interfaces") : "",
     pingenOfNiets(router ? [router, PING_DOEL] : [PING_DOEL], 10, 200),
     meetBereik(dns, windows.proxy, doelen),
     // Een IPv6-adres dat alleen binnen het eigen netwerk geldt, is zonder de naam van de adapter niet te bereiken.
-    router && !router.includes(":") ? leeft(router) : null,
+    router && !router.includes(":") ? tast(router) : null,
   ]);
   return {
     windows,
@@ -180,7 +235,8 @@ export async function meet(opVoortgang: Voortgang = () => {}, doelen: Doelen = I
     locatieGeweigerd: isGeweigerd(wlan),
     bekendInBereik: null,
     routerPing: (router && pings[router]) || null,
-    routerTcp,
+    routerTcp: routerTast && routerTast.leeft,
+    routerWeb: routerTast?.open.includes(80) ? "http" : routerTast?.open.includes(443) ? "https" : null,
     internetPing: pings[PING_DOEL] ?? null,
     bereik,
   };

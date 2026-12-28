@@ -51,21 +51,32 @@ export function tcp(adres: string, poort: number, limiet = LIMIET): Promise<numb
 /**
  * Leeft dit toestel? Een verbinding die lukt bewijst het, een verbinding die geweigerd wordt ook: dan antwoordde
  * het toestel zelf. Alleen stilte op elke poort telt als nee. Bedoeld voor de router, die ping soms negeert.
+ * `open` zijn de poorten waarop echt iets luistert.
  */
-export function leeft(adres: string, poorten = [53, 80, 443], limiet = 1500): Promise<boolean> {
+export async function tast(
+  adres: string,
+  poorten = [53, 80, 443],
+  limiet = 1500,
+): Promise<{ leeft: boolean; open: number[] }> {
   const poging = (poort: number) =>
-    new Promise<boolean>((klaar) => {
+    new Promise<"open" | "geweigerd" | "stil">((klaar) => {
       const socket = net.connect({ host: adres, port: poort });
-      const einde = (ja: boolean) => {
+      const einde = (uitkomst: "open" | "geweigerd" | "stil") => {
         socket.destroy();
-        klaar(ja);
+        klaar(uitkomst);
       };
-      socket.setTimeout(limiet, () => einde(false));
-      socket.once("connect", () => einde(true));
-      socket.once("error", (fout: NodeJS.ErrnoException) => einde(fout.code === "ECONNREFUSED"));
+      socket.setTimeout(limiet, () => einde("stil"));
+      socket.once("connect", () => einde("open"));
+      socket.once("error", (fout: NodeJS.ErrnoException) => einde(fout.code === "ECONNREFUSED" ? "geweigerd" : "stil"));
     });
-  return Promise.all(poorten.map(poging)).then((antwoorden) => antwoorden.includes(true));
+  const antwoorden = await Promise.all(poorten.map(poging));
+  return {
+    leeft: antwoorden.some((a) => a !== "stil"),
+    open: poorten.filter((_, i) => antwoorden[i] === "open"),
+  };
 }
+export const leeft = (adres: string, poorten?: number[], limiet?: number): Promise<boolean> =>
+  tast(adres, poorten, limiet).then((r) => r.leeft);
 
 /** Vraagt de naam rechtstreeks aan deze servers, dus zonder het DNS-geheugen van Windows. */
 export async function dnsVia(servers: string[], naam: string): Promise<number | null> {

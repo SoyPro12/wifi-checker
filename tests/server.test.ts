@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import type { Opdracht } from "../src/herstel.ts";
-import { type Bron, sluitAan, maakServer, VERSIE } from "../src/server.ts";
+import { type Bron, maakServer, type OpVensters, sluitAan, VERSIE } from "../src/server.ts";
 import type { Meting } from "../src/types.ts";
 import { gezond, type MetingNaam, metingen, traag } from "../src/voorbeelden.ts";
 
@@ -450,7 +450,7 @@ test("de app zegt wie ze is, zodat een tweede start haar herkent", async (t) => 
 });
 
 test("een tweede start meldt haar venster aan, zodat de app niet intussen stopt", async (t) => {
-  const meldingen: [number, boolean?][] = [];
+  const meldingen: Parameters<OpVensters>[] = [];
   const server = maakServer(
     { meet: async () => metingen["alles-goed"](), meetSnelheden: async () => traag() },
     (...m) => meldingen.push(m),
@@ -461,7 +461,95 @@ test("een tweede start meldt haar venster aan, zodat de app niet intussen stopt"
   await fetch(`http://127.0.0.1:${port}/api/app`);
   assert.deepEqual(meldingen, [], "alleen vragen wie de app is, verandert niets");
   assert.equal(await sluitAan(port), true);
-  assert.deepEqual(meldingen, [[0, true]]);
+  assert.deepEqual(meldingen, [[0, "onderweg"]]);
+});
+
+test("een venster dat sluit neemt afscheid, ook midden in een meting", async (t) => {
+  const meldingen: Parameters<OpVensters>[] = [];
+  let klaar = () => {};
+  const wacht = new Promise<void>((r) => (klaar = r));
+  const server = maakServer(
+    { meet: async () => (await wacht, metingen["alles-goed"]()), meetSnelheden: async () => traag() },
+    (...m) => meldingen.push(m),
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => (server.close(), server.closeAllConnections()));
+  const adres = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = (pad: string, origin = adres) => fetch(adres + pad, { method: "POST", body: "", headers: { origin } });
+  const meting = post("/api/controle");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await post("/api/dicht")).status, 204);
+  assert.deepEqual(meldingen, [[0, "gesloten"]]);
+  assert.equal((await post("/api/dicht", "https://kwaad.example")).status, 403);
+  assert.equal(meldingen.length, 1, "een andere website kan de app niet laten stoppen");
+  klaar();
+  await (await meting).text();
+});
+
+test("wat de app antwoordde blijft op te halen, voor een venster dat de verbinding even kwijt was", async (t) => {
+  let klaar = () => {};
+  const wacht = new Promise<void>((r) => (klaar = r));
+  const { vraag, post } = await opzet(t, undefined, {
+    meet: async (meld) => (meld("windows"), await wacht, metingen["internet-weg"]()),
+  });
+  const stand = async (verzoek: string) => JSON.parse((await vraag(`/api/stand?verzoek=${verzoek}`)).tekst);
+  const onbekend = { bekend: false, bezig: false, regels: [] };
+  assert.deepEqual(await stand("eerste"), onbekend, "dit verzoek kwam nooit aan");
+
+  const meting = post("/api/controle", { verzoek: "eerste" });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(await stand("eerste"), { bekend: true, bezig: true, regels: [{ stap: "windows" }] });
+  klaar();
+  const { regels } = await meting;
+  const na = await stand("eerste");
+  assert.equal(na.bezig, false);
+  assert.deepEqual(na.regels, regels, "dezelfde regels als het venster rechtstreeks kreeg");
+  assert.equal(na.regels.at(-1).uitkomst.oorzaak, "internet-weg");
+
+  // Ook een weigering blijft op te halen, en het antwoord van een ander venster komt er niet tussen.
+  assert.equal((await post("/api/herstel", { id: "dns-legen", verzoek: "tweede" })).code, 400);
+  assert.deepEqual(await stand("tweede"), { bekend: true, bezig: false, regels: [{ fout: "Onbekende stap." }] });
+  assert.deepEqual((await stand("eerste")).regels, regels);
+  assert.deepEqual(await stand("derde"), onbekend);
+  assert.equal((await vraag("/api/stand?verzoek=eerste", { "sec-fetch-site": "cross-site" })).code, 403);
+  assert.equal((await vraag("/api/stand")).code, 404);
+  assert.equal(
+    (await post("/api/controle", { verzoek: 12 })).code,
+    200,
+    "zonder geldig nummer loopt het verzoek gewoon",
+  );
+});
+
+test("hetzelfde verzoek loopt geen tweede keer: één ja is één stap", async (t) => {
+  const { post, gedaan } = await opzet(t, metingen["wifi-uit"]);
+  await post("/api/controle", { verzoek: "controle-1" });
+  assert.equal(gedaan.length, 0);
+  // De gebruiker zegt ja op wifi aanzetten. Het venster stuurt dat verzoek door een haperende verbinding twee keer.
+  assert.equal((await post("/api/herstel", { id: "wifi-aanzetten", verzoek: "ja-1" })).code, 200);
+  assert.equal(gedaan.length, 1);
+  const kopie = await post("/api/herstel", { id: "wifi-aanzetten", verzoek: "ja-1" });
+  assert.equal(kopie.code, 409);
+  assert.match(kopie.regels[0].fout, /al behandeld/);
+  assert.equal(gedaan.length, 1, "de stap liep één keer");
+  assert.equal(
+    (await post("/api/controle", { verzoek: "controle-1" })).code,
+    409,
+    "ook een controle loopt niet dubbel",
+  );
+});
+
+test("ook bij Sneller maken loopt een herhaald verzoek geen tweede keer", async (t) => {
+  let keer = 0;
+  const { post, gedaan } = await opzet(t, () => {
+    const m = traag().meting;
+    if (keer++ > 0) m.wifi!.band = "5 GHz";
+    return m;
+  });
+  await post("/api/sneller", { verzoek: "sneller-1" });
+  assert.equal((await post("/api/herstel", { id: "opnieuw-verbinden", verzoek: "ja-1" })).code, 200);
+  assert.equal(gedaan.length, 2, "verbreken en verbinden");
+  assert.equal((await post("/api/herstel", { id: "opnieuw-verbinden", verzoek: "ja-1" })).code, 409);
+  assert.equal(gedaan.length, 2, "de wifi valt geen tweede keer weg");
 });
 
 test("een demo herkent alleen dezelfde demo", async (t) => {

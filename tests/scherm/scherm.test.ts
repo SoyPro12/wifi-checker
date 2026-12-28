@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { type Browser, chromium, type Page } from "playwright";
-import { maakServer } from "../../src/server.ts";
+import { maakServer, type OpVensters } from "../../src/server.ts";
 import type { Meting, OptimaliseerMeting } from "../../src/types.ts";
 import { gezond, metingen, snel, traag } from "../../src/voorbeelden.ts";
 
@@ -15,23 +15,30 @@ before(async () => {
 after(() => browser.close());
 
 interface Opties {
-  meting?: () => Meting;
+  meting?: () => Meting | Promise<Meting>;
   wacht?: () => Promise<void>;
   snelheden?: () => OptimaliseerMeting;
   breedte?: number;
   donker?: boolean;
+  /** De test breekt zelf verbindingen af. De meldingen van Edge daarover zijn dan geen fout. */
+  haperend?: boolean;
 }
 async function open(
   t: TestContext,
-  { meting = gezond, snelheden = traag, breedte = 1080, donker, wacht = async () => {} }: Opties = {},
+  { meting = gezond, snelheden = traag, breedte = 1080, donker, wacht = async () => {}, haperend }: Opties = {},
 ) {
   const gedaan: string[] = [];
-  const server = maakServer({
-    meet: async (meld) => (meld("windows"), meld("verbinding"), meting()),
-    meetSnelheden: async (_, meld) => (meld("download", 12), snelheden()),
-    doe: async (o) => void gedaan.push(o.programma),
-    wacht,
-  });
+  const vensters: Parameters<OpVensters>[] = [];
+  let aantal = 0;
+  const server = maakServer(
+    {
+      meet: async (meld) => (aantal++, meld("windows"), meld("verbinding"), meting()),
+      meetSnelheden: async (_, meld) => (meld("download", 12), snelheden()),
+      doe: async (o) => void gedaan.push(o.programma),
+      wacht,
+    },
+    (...melding) => vensters.push(melding),
+  );
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const adres = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   const context = await browser.newContext({
@@ -43,7 +50,9 @@ async function open(
   const page = await context.newPage();
   const fouten: string[] = [];
   page.on("pageerror", (f) => fouten.push(f.message));
-  page.on("console", (m) => m.type() === "error" && fouten.push(m.text()));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !(haperend && /net::ERR_/.test(m.text()))) fouten.push(m.text());
+  });
   page.on("request", (r) => {
     if (!r.url().startsWith(adres)) fouten.push(`verzoek naar buiten: ${r.url()}`);
   });
@@ -54,7 +63,12 @@ async function open(
     assert.deepEqual(fouten, [], "geen fouten en geen verzoeken buiten deze laptop");
   });
   await page.goto(adres);
-  return { page, gedaan };
+  return { page, gedaan, server, vensters, aantalMetingen: () => aantal };
+}
+/** Wacht tot iets waar is, zonder vaste pauze. */
+async function tot(klopt: () => boolean, wat: string) {
+  for (let i = 0; i < 100 && !klopt(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(klopt(), wat);
 }
 const foto = async (page: Page, naam: string) => {
   if (process.env.SCHERMFOTOS)
@@ -250,6 +264,97 @@ describe("scherm", { concurrency: 4 }, () => {
     await page.getByRole("button", { name: "Start de meting" }).click();
     await page.locator(".golf").first().waitFor();
     assert.equal(await page.locator("main img").count(), 0);
+  });
+
+  test("storing achter de router: eerste stappen, extra hulp, het nummer van de provider en de pagina van de router", async (t) => {
+    const { page, gedaan } = await open(t, {
+      meting: () => {
+        const m = metingen["internet-weg"]();
+        m.windows.ssid = m.windows.profiel = "Proximus-Voorbeeld";
+        // Een adres binnenshuis waar de router een pagina toont.
+        m.windows.interfaces[0]!.gateway = "192.168.50.1";
+        m.routerWeb = "http";
+        return m;
+      },
+    });
+    await page.getByRole("button", { name: "Start de controle" }).click();
+    await page.getByRole("heading", { name: "De storing zit achter je router" }).waitFor();
+    assert.equal(await page.locator("section:not(.meer) > ol.stappen li").count(), 5);
+    assert.deepEqual(await page.locator(".meer h2").allTextContents(), [
+      "Helpt dat niet?",
+      "Kijk op de router zelf",
+      "Intussen toch online",
+      "Als je je provider belt",
+    ]);
+    assert.match((await page.locator(".meer").last().textContent())!, /0800 22 800/);
+    assert.equal(gedaan.length, 0, "de app opent niets uit zichzelf");
+    await pastInBeeld(page);
+    await foto(page, "internet-weg");
+    await page.getByRole("button", { name: "Pagina van je router" }).click();
+    await page.getByText("De pagina van je router opent in je browser.").waitFor();
+    assert.equal(gedaan.length, 1);
+  });
+
+  test("een router die telkens wegvalt: de breuk staat op de router, met raad voor een router die herstart", async (t) => {
+    const { page, gedaan } = await open(t, { meting: metingen["router-valt-weg"], breedte: 390 });
+    await page.getByRole("button", { name: "Start de controle" }).click();
+    await page.getByRole("heading", { name: "Je router valt telkens weg" }).waitFor();
+    assert.equal(await page.locator('.kabel li[data-status="stuk"] strong').textContent(), "Router");
+    assert.match((await page.locator('.kabel li[data-status="stuk"] span').textContent())!, /Viel 4 keer weg/);
+    assert.equal(gedaan.length, 0);
+    await pastInBeeld(page);
+    await foto(page, "router-valt-weg-smal");
+  });
+
+  test("de verbinding met de app valt weg tijdens de controle: het venster haalt de uitkomst alsnog op", async (t) => {
+    let verder = () => {};
+    const verbroken = new Promise<void>((r) => (verder = r));
+    const { page, server, aantalMetingen } = await open(t, {
+      // De meting blijft hangen tot de verbindingen verbroken zijn, zoals bij een netwerkwissel midden in de controle.
+      meting: async () => (await verbroken, metingen["internet-weg"]()),
+      haperend: true,
+    });
+    await page.getByRole("button", { name: "Start de controle" }).click();
+    await tot(() => aantalMetingen() === 1, "de app is aan het meten");
+    server.closeAllConnections();
+    verder();
+    await page.getByRole("heading", { name: "De storing zit achter je router" }).waitFor();
+    assert.equal(aantalMetingen(), 1, "de app mat één keer, het venster stuurde niets dubbel");
+    assert.equal(await page.getByRole("button", { name: "Controleer opnieuw" }).isDisabled(), false);
+  });
+
+  test("een verzoek dat de app nooit bereikt, stuurt het venster opnieuw", async (t) => {
+    let afgebroken = 0;
+    const { page, aantalMetingen } = await open(t, { meting: metingen["internet-weg"], haperend: true });
+    await page.route("**/api/controle", (route) => (afgebroken++ ? route.continue() : route.abort("connectionreset")));
+    await page.getByRole("button", { name: "Start de controle" }).click();
+    await page.getByRole("heading", { name: "De storing zit achter je router" }).waitFor();
+    assert.equal(afgebroken, 2);
+    assert.equal(aantalMetingen(), 1);
+  });
+
+  test("het venster legt de verbinding met de app opnieuw en neemt afscheid bij het herladen", async (t) => {
+    const { page, server, vensters } = await open(t, { haperend: true });
+    await tot(() => vensters.at(-1)?.[0] === 1, "het venster is aangemeld");
+    server.closeAllConnections();
+    await tot(() => vensters.length >= 3 && vensters.at(-1)?.[0] === 1, "het venster meldt zich vanzelf opnieuw aan");
+    assert.deepEqual(
+      vensters.map(([aantal]) => aantal),
+      [1, 0, 1],
+    );
+    await page.reload();
+    await tot(() => vensters.some(([, wat]) => wat === "gesloten"), "herladen meldt de app dat het venster wegging");
+    await tot(() => vensters.at(-1)?.[0] === 1, "en daarna is het venster er weer");
+  });
+
+  test("de app is echt weg: het venster zegt hoe je haar opnieuw start", async (t) => {
+    const { page, server } = await open(t, { haperend: true });
+    server.close();
+    server.closeAllConnections();
+    await page.getByRole("button", { name: "Start de controle" }).click();
+    await page.getByRole("heading", { name: "De app is gestopt" }).waitFor({ timeout: 25_000 });
+    assert.match((await page.locator("#uitleg").textContent())!, /icoon op je bureaublad of in het startmenu/);
+    await foto(page, "gestopt");
   });
 
   test("smal venster: de kabel loopt naar beneden", async (t) => {

@@ -78,8 +78,17 @@ const nieuwProbleem = (u: Uitkomst): Probleem => ({
   gedaan: [],
 });
 
-/** `onderweg`: een tweede start heeft gemeld dat er een venster bijkomt. */
-type OpVensters = (aantal: number, onderweg?: boolean) => void;
+/** Het antwoord op één verzoek. `klaar`: er komt niets meer bij. */
+interface Loop {
+  regels: unknown[];
+  klaar: boolean;
+}
+
+/**
+ * `onderweg`: een tweede start heeft gemeld dat er een venster bijkomt.
+ * `gesloten`: een venster nam afscheid, dus het is bewust gesloten of herladen en niet zomaar weggevallen.
+ */
+export type OpVensters = (aantal: number, wat?: "onderweg" | "gesloten") => void;
 
 export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) {
   /** De laatste meting. De namen voor een herstelstap komen hieruit, nooit van de pagina. */
@@ -117,6 +126,14 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
   const terugTeZetten = new Map<HerstelId, string>();
   let bezig = false;
   let vensters = 0;
+  /**
+   * Wat de server op de laatste verzoeken antwoordde, regel per regel, onder het nummer dat het venster meestuurde.
+   * Edge breekt een verzoek af als het netwerk wisselt of de laptop slaapt, ook een naar deze laptop zelf. Het venster
+   * haalt dan hier op wat het miste. Een nummer dat de app al kent, voert ze geen tweede keer uit.
+   */
+  const lopen = new Map<string, Loop>();
+  /** Zoveel verzoeken onthoudt de app. Een venster vraagt alleen naar zijn laatste. */
+  const MEESTE_LOPEN = 8;
   const doe = bron.doe ?? uitvoerder;
 
   /** Houdt bij wat de app veranderde en wat ze daarvan weer ongedaan maakte. */
@@ -139,9 +156,15 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
       if (!staatEr) opmerkingen.push(bijOpmerking(tekst, terug, meting));
     }
     const lijst = [...plan.opnieuw, ...plan.zelf];
+    // Bij de extra hulp horen alleen knoppen die een venster openen. Al het andere loopt via het plan.
+    const meer = (u.meer ?? []).map((deel) => ({
+      titel: deel.titel,
+      stappen: deel.stappen,
+      knoppen: knoppen((deel.herstel ?? []).filter((id) => HERSTEL[id].venster && !!HERSTEL[id].opdrachten(meting))),
+    }));
     biedAan(
       [...plan.vragen, ...opmerkingen.flatMap((o) => (o.vraag ? [o.vraag] : []))],
-      [...lijst, ...opmerkingen.flatMap((o) => o.knoppen.map((k) => k.id))],
+      [...lijst, ...[...opmerkingen, ...meer].flatMap((o) => o.knoppen.map((k) => k.id))],
     );
     const opgelost = u.status === "goed" && p.gedaan.some((g) => g.effect === "hielp");
     return {
@@ -151,6 +174,7 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
       titel: opgelost ? "Je verbinding werkt weer" : u.titel,
       uitleg: opgelost ? "De app vond een storing en heeft ze opgelost." : u.uitleg,
       stappen: u.stappen,
+      meer,
       schakels: u.schakels,
       gevonden: p.gedaan.length && p.gevonden !== u.titel ? p.gevonden : null,
       gedaan: p.gedaan,
@@ -162,7 +186,10 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
 
   const server = http.createServer(async (verzoek, antwoord) => {
     for (const [kop, waarde] of Object.entries(KOPPEN)) antwoord.setHeader(kop, waarde);
+    /** Dit verzoek kreeg de beurt, dus zijn antwoord blijft op te halen via /api/stand. */
+    let loop: Loop | undefined;
     const weiger = (code: number, fout: string) => {
+      loop?.regels.push({ fout });
       antwoord.writeHead(code, { "Content-Type": "application/json" }).end(JSON.stringify({ fout }));
     };
 
@@ -182,9 +209,17 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
         antwoord.on("close", () => opAantalVensters(--vensters));
         return;
       }
+      if (pad.startsWith("/api/stand?verzoek=")) {
+        // Kent de app dit verzoek niet, dan kwam het nooit aan en mag het venster het opnieuw sturen.
+        const gevraagd = lopen.get(pad.slice("/api/stand?verzoek=".length));
+        antwoord.setHeader("Content-Type", "application/json");
+        return void antwoord.end(
+          JSON.stringify({ bekend: !!gevraagd, bezig: !!gevraagd && !gevraagd.klaar, regels: gevraagd?.regels ?? [] }),
+        );
+      }
       if (pad === "/api/app" || pad === "/api/app?venster") {
         // Een venster dat eraan komt, mag de app niet zien stoppen terwijl Edge nog opstart.
-        if (pad.endsWith("?venster")) opAantalVensters(vensters, true);
+        if (pad.endsWith("?venster")) opAantalVensters(vensters, "onderweg");
         antwoord.setHeader("Content-Type", "application/json");
         return void antwoord.end(JSON.stringify(kenmerk(bron.voorbeeld)));
       }
@@ -195,14 +230,34 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
 
     if (verzoek.method !== "POST") return weiger(405, "Niet toegestaan.");
     if (verzoek.headers.origin !== `http://${host}`) return weiger(403, "Onbekende afzender.");
+    if (pad === "/api/dicht") {
+      // Het venster sluit of herlaadt. Dat mag ook midden in een meting gemeld worden.
+      verzoek.resume();
+      opAantalVensters(vensters, "gesloten");
+      return void antwoord.writeHead(204).end();
+    }
     let invoer: Record<string, unknown>;
     try {
       invoer = await leesJson(verzoek);
     } catch {
       return weiger(400, "Ongeldig verzoek.");
     }
+    const verzoekId =
+      typeof invoer.verzoek === "string" && /^[\w-]{1,64}$/.test(invoer.verzoek) ? invoer.verzoek : null;
+    // Een verzoek dat de app al kreeg, loopt geen tweede keer: één ja is één stap.
+    if (verzoekId && lopen.has(verzoekId)) return weiger(409, "Dit verzoek is al behandeld.");
     if (bezig) return weiger(409, "Er loopt al een meting.");
     bezig = true;
+    const dezeLoop: Loop = (loop = { regels: [], klaar: false });
+    if (verzoekId) {
+      lopen.set(verzoekId, dezeLoop);
+      for (const oud of [...lopen.keys()].slice(0, -MEESTE_LOPEN)) lopen.delete(oud);
+    }
+    // Eén JSON-object per regel, zodat het scherm de voortgang kan tonen.
+    const stuur = (x: unknown) => {
+      dezeLoop.regels.push(x);
+      antwoord.write(`${JSON.stringify(x)}\n`);
+    };
     try {
       let stap: { id: HerstelId; keuze?: number } | null = null;
       if (pad === "/api/herstel") {
@@ -217,13 +272,12 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
         if (HERSTEL[id].venster) {
           const { tekst } = await herstel(id, laatste, doe);
           antwoord.setHeader("Content-Type", "application/x-ndjson");
-          return void antwoord.end(`${JSON.stringify({ melding: tekst })}\n`);
+          stuur({ melding: tekst });
+          return void antwoord.end();
         }
       } else if (pad !== "/api/controle" && pad !== "/api/sneller") return weiger(404, "Niet gevonden.");
 
-      // Eén JSON-object per regel, zodat het scherm de voortgang kan tonen.
       antwoord.writeHead(200, { "Content-Type": "application/x-ndjson" });
-      const stuur = (x: unknown) => void antwoord.write(`${JSON.stringify(x)}\n`);
       const voortgang: Voortgang = (naam, mbps) => stuur({ stap: naam, mbps });
       const omgeving = (p: Probleem): Omgeving => ({
         meet: () => bron.meet(voortgang),
@@ -333,6 +387,7 @@ export function maakServer(bron: Bron, opAantalVensters: OpVensters = () => {}) 
       }
       antwoord.end();
     } finally {
+      dezeLoop.klaar = true;
       bezig = false;
     }
   });

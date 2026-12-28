@@ -275,7 +275,22 @@ export const HERSTEL: Record<HerstelId, HerstelStap> = {
     venster: true,
     opdrachten: open("http://www.msftconnecttest.com/redirect"),
   },
+  "open-router": {
+    knop: "Pagina van je router",
+    gedaan:
+      "De pagina van je router opent in je browser. Aanmelden doe je met de gegevens op de sticker van de router.",
+    venster: true,
+    opdrachten: (m) => {
+      // Het adres komt uit de meting, en alleen als de router daar echt een pagina toont.
+      const { drager } = kiesVerbinding(m.windows);
+      const adres = drager?.soort === "mobiel" ? null : drager?.gateway;
+      return m.routerWeb && adres && BINNENSHUIS.test(adres) ? open(`${m.routerWeb}://${adres}/`)() : null;
+    },
+  },
 };
+
+/** Een adres binnen het eigen netwerk. Alleen daar mag de app de browser naartoe sturen. */
+const BINNENSHUIS = /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/;
 
 export const isHerstelId = (id: unknown): id is HerstelId => typeof id === "string" && Object.hasOwn(HERSTEL, id);
 
