@@ -11,38 +11,45 @@ Commando's: `npm start` (de app), `npm run demo` (een verzonnen storing), `npm t
 
 Antwoord in het Nederlands.
 
-## Werkinstructies (Fable 5.2)
+## Werkinstructies
 
 Letterlijk van Jonas. Pas de tekst niet aan.
+
+Voor elk model:
+
+```
+-Before you say it's done, run the tests and show me the output. If something is missing or broken, tell me instead of working around it
+-Work through ordinary obstacles such as errors and timeouts. Leave deliberate blocks alone and tell me about them, and still ask before risky or destructive actions
+-In CLAUDE.md and other rule files, propose removing outdated cautions, strict style rules and "think less" lines: show me the diff and wait for my yes before you change them. Keep rules that protect data, secrets or production
+-Before you start, say in a line what you're about to do; brief updates while you work help the user follow along. Close with a short recap that stands on its own (what you found, what you did, and what's next), so a reader who only sees the last message has the full picture
+```
+
+Alleen voor Fable 5.2:
 
 ```
 Instructions for Fable 5.2:
 Fable 5.2
 -Effort lv High
 -Every thread that runs on Fable 5.2 gets effort level high: start each new Fable thread with effort high, and if a Fable thread is running at a lower level, switch it to high before it does any work
--Before you say it's done, run the tests and show me the output. If something is missing or broken, tell me instead of working around it
 -Please avoid stopping while you still owe work the user asked for. Be persistent and do not stop unless needed. While status notes are welcome, as is clarifying with the user on open decisions, carry on with work that does not depend on the user's answer without unnecessary stops
--Work through ordinary obstacles such as errors and timeouts. Leave deliberate blocks alone and tell me about them, and still ask before risky or destructive actions
--In CLAUDE.md and other rule files, remove outdated cautions, strict style rules and "think less" lines. Keep rules that protect data, secrets or production, and show me what you removed
 -This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it. Disregard this for minimal changes
 -I let you decide when to delegate
--Before you start, say in a line what you're about to do; brief updates while you work help the user follow along. Close with a short recap that stands on its own (what you found, what you did, and what's next), so a reader who only sees the last message has the full picture
 ```
 
 ## Basis-skills
 
 Deze skills en tools liggen vast in `.claude/settings.json`, `.mcp.json` en `.claude/skills/`. Gebruik ze zo:
 
-- **planning-with-files**: gebruik dit bij elke taak van meer dan een paar stappen (een nieuwe netwerktest, een optimizer-functie, een scherm). Hou plan, bevindingen en voortgang bij in `task_plan.md`, `findings.md` en `progress.md` in plaats van alleen in de chat.
-- **agent-skills**: volg deze skills bij het bouwen: eerst een korte spec, test-driven werken, en een code review voor je iets als klaar meldt. Diagnoselogica (van meetresultaat naar oorzaak en oplossing) test je met nagebootste netwerkuitvoer, zodat de tests ook zonder kapotte wifi draaien.
+- **planning-with-files**: gebruik dit als werk over meerdere sessies loopt (een nieuwe netwerktest, een optimizer-functie, een scherm). Hou plan, bevindingen en voortgang bij in `task_plan.md`, `findings.md` en `progress.md` in plaats van alleen in de chat.
+- **agent-skills**: volg deze skills bij het bouwen: eerst een korte spec, test-driven werken, en een code review voor je iets als klaar meldt. Diagnoselogica (van meetresultaat naar oorzaak en oplossing) test je met nagebootste netwerkuitvoer, zodat de tests ook zonder kapotte wifi draaien. Bij een kleine wijziging, zoals een typfout of één regel, volstaan de tests.
 - **claude-mem / mem-search**: zoek bij de start van een taak in het geheugen naar eerdere beslissingen en werk over dit onderwerp; herhaal geen werk dat al gedaan is.
 - **Playwright**: test elke wijziging aan een web-app of pagina in een echte browser en bekijk het resultaat voor je zegt dat het werkt. Controleer bij de troubleshooter ook dat de pagina werkt met het netwerk uit. Gebruik daarvoor de skill `playwright-cli`. Ontbreekt het commando op dit toestel, installeer het dan met `npm install -g @playwright/cli@latest`.
 - **Context7**: zoek de actuele documentatie op voor je code schrijft of een fout zoekt in code die een externe library, framework of SDK gebruikt, en altijd bij een API die sinds je training veranderd kan zijn. Vermeld de versie die dit project gebruikt. Zet nooit een API-sleutel in de repo; aanmelden doet Jonas zelf via `/mcp`.
 - **Microsoft Learn** (MCP-server `microsoft-learn` in `.mcp.json`, zonder sleutel): de app steunt op Windows, niet op libraries. Zoek hier de documentatie op voor je iets schrijft of naspeurt met PowerShell-cmdlets, `netsh`, WinRT of het register, en vertrouw voor zulke details niet op je geheugen.
-- **Humanizer**: haal elke tekst voor mensen (README, documentatie, berichten, UI-teksten, en zeker de uitleg bij een wifi-probleem) door Humanizer voor je hem oplevert.
+- **Humanizer**: haal elke tekst voor mensen (README, documentatie, berichten, UI-teksten, en zeker de uitleg bij een wifi-probleem) door Humanizer voor je hem oplevert. Voor chatantwoorden aan Jonas hoeft dat niet.
 - **obsidian-skills**: notities voor Jonas' Obsidian-vault schrijf je in Obsidian-flavored Markdown (wikilinks, callouts, properties); gebruik Bases en Canvas waar dat past.
 - **claude-obsidian**: gebruik het wanneer onderzoek, artikels of beslissingen van dit project in de Obsidian-vault moeten landen: gelinkte notities met bronnen, en af en toe de health check (dode links, wezen). Schrijf nooit in mappen die gesynchroniseerd of overschreven worden. Op deze laptop kan het alleen lezen en zoeken; schrijven gaat rechtstreeks, zie de skill `vault-bijwerken`.
-- **archify**: maak een diagram bij de start van het project of van een grote wijziging (plan of architectuur), en met `archify-pr` bij het voorbereiden van een PR met een grote diff.
+- **archify**: maak een diagram bij de start van het project of van een grote wijziging (plan of architectuur), en met `archify-pr` bij een PR die de architectuur, een datastroom of een schema verandert.
 - **find-skills**: als een taak om een vaardigheid vraagt die het project nog niet heeft (bijvoorbeeld netwerkdiagnose op een bepaald platform), zoek dan eerst met find-skills (skills.sh en `npx skills find`) naar een bestaande skill. Toon Jonas de beste opties met installaties en GitHub-sterren, en installeer niets zonder zijn ja.
 - **skill-creator**: als een werkwijze in dit project voor de tweede keer terugkomt (bijvoorbeeld een nieuwe netwerktest toevoegen), stel voor er een skill van te maken.
 - **claude-code-setup**: de automation-recommender is het laatst gedraaid op 24 december 2026, bij versie 1.2.1. Draai hem opnieuw als het project sterk verandert. Vraag Jonas dan ook om `/doctor prompt-audit` te draaien, en pas niets aan zonder Jonas' ja.
